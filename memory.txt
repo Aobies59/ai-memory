@@ -12,8 +12,10 @@ reference example). Follow these rules when creating or updating any of them.
 - It records WHAT the app does and WHY, not how one specific build did it.
 
 
-2. OS- AND LANGUAGE-INDEPENDENT (mandatory)
--------------------------------------------
+2. OS- AND LANGUAGE-INDEPENDENT (mandatory, except in OS sections)
+------------------------------------------------------------------
+- Every section of the file is OS- and language-independent, EXCEPT the
+  OS-specific sections described at the end of this section.
 - No programming-language code, no language names as requirements, no
   framework or library names.
 - No OS-specific API, function, file-format or system-setting names. Describe
@@ -29,6 +31,23 @@ reference example). Follow these rules when creating or updating any of them.
 - Lessons learned from one OS are written as general pitfalls ("some window
   APIs only list windows on the current virtual desktop"), so they still help
   on other systems.
+
+OS-specific sections (allowed since 2026-12-15):
+- Things that only exist or only matter on one OS (features, quirks of apps on
+  that OS, workarounds, decisions that only make sense there) go in their own
+  section, never mixed into the general sections.
+- One section per OS, titled "OS-SPECIFIC NOTES: <OS name>" (e.g. "OS-SPECIFIC
+  NOTES: macOS"). Always name the OS explicitly. If an item only applies to
+  some versions, say which.
+- Inside an OS section, OS terms are allowed (Dock, Spaces, Electron,
+  Accessibility permission, ...), but still no code.
+- Each item says what happens on that OS, what was decided, and whether it
+  needs an equivalent elsewhere ("other OSes have no app-wide hide, so
+  nothing to do there").
+- A general section may point to an OS section ("see OS-SPECIFIC NOTES:
+  macOS") instead of repeating it.
+- A rebuild on another OS reads the general sections and skips the OS sections
+  that don't match it.
 
 
 3. FORMAT
@@ -64,6 +83,7 @@ reference example). Follow these rules when creating or updating any of them.
     them friction.
   - Known limitations / open items: including bugs that were reported and NOT
     fixed, clearly marked.
+  - OS-specific notes: one section per OS (see section 2), always last.
 
 
 5. CONTENT RULES
