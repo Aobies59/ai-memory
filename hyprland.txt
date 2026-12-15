@@ -1,0 +1,272 @@
+HYPRLAND-STYLE WORKSPACE MANAGER — SPEC FOR REBUILDING FROM SCRATCH
+====================================================================
+
+This describes a small background app that adds Hyprland-style workspaces on
+top of a normal desktop OS. It doesn't depend on any OS, language or API: build
+it with whatever the target platform provides. Everything here is behaviour the
+owner asked for and confirmed, plus lessons from building the first version.
+
+
+1. WHAT IT IS
+-------------
+- A background/tray app with no main window. It shows a small indicator in the
+  system tray / menu bar / panel.
+- It manages "workspaces": named groups of windows. Only the windows in the
+  active workspace are visible. Switching workspace is instant, with no
+  animation.
+- It works on one OS virtual desktop. It doesn't use the OS's own virtual
+  desktops; it hides and shows windows itself.
+- Needs whatever permission the OS requires to list, move and focus other apps'
+  windows and to intercept global keyboard shortcuts.
+
+
+2. MODIFIER NAMES USED BELOW
+----------------------------
+- ALT    = the Alt / Option key. Almost every binding uses it.
+- SWITCH = the modifier the OS normally uses for its app switcher (the key
+           you hold while pressing Tab). On the original machine this was the
+           Command key. Pick the platform's equivalent (Alt+Tab on Windows and
+           most Linux desktops). If it clashes with ALT, ask the owner.
+- SHIFT  = Shift.
+
+
+3. CORE RULES
+-------------
+- There is always at least one workspace.
+- The active workspace is the only one allowed to be empty. Any other workspace
+  that becomes empty is deleted at once. "Workspaces get deleted if they are left
+  while empty" also covers a background workspace whose last window closes.
+- New windows always open in the active workspace (except during session
+  restore, see section 8).
+- Workspaces have an optional user-given name. Unnamed workspaces show their
+  position number ("1", "2", ...) in creation order. That number is based on
+  position, so it can change when an earlier workspace is deleted. Recency
+  ordering (below) never renumbers anything.
+- The app keeps two most-recently-used (MRU) lists:
+    * windows, most recently focused first;
+    * workspaces, most recently visited first (the active one is always first).
+- Hiding a window outside the active workspace must be instant and fully
+  reversible. Remember enough to put it back exactly where it was (the first
+  version moved hidden windows almost entirely off-screen to one corner and
+  saved their original position). Minimised windows stay minimised. Never touch
+  OS-fullscreen windows: they can't be moved, so they just stay where they are.
+- When switching to a workspace, focus its most recently used window. If the
+  workspace is empty, take keyboard focus away from every other app (focus the
+  manager itself) so keystrokes don't go into a hidden window.
+- Follow focus (on by default, can be turned off in the tray menu): if
+  something outside the app focuses a window that lives in another workspace
+  (taskbar/dock click, notification, "open" command), switch to that workspace.
+  Ignore focus changes for about 0.5 s after the app itself switched workspace,
+  so it doesn't react to its own actions.
+- On quit (menu or termination signal): show every hidden window again,
+  restore the OS's own app switcher, save the session.
+- Crash safety: whenever a window is hidden, write its original position to a
+  small file. On the next launch, put any windows listed there back, then delete
+  the file.
+
+
+4. KEYBINDINGS
+--------------
+SWITCH+Tab / SWITCH+SHIFT+Tab — window switcher
+  - Shows only windows of the ACTIVE workspace, in window-MRU order.
+  - Works like the OS app switcher: press while holding SWITCH, press Tab again
+    to step forward (SHIFT+Tab steps back, arrow keys also move), release
+    SWITCH to focus the selected window. Esc cancels, Enter commits.
+  - The selection starts on the 2nd entry (the previously used window), or on
+    the last entry when SHIFT is held.
+  - A quick tap (released within ~120 ms) switches without ever showing the
+    overlay.
+  - While the switcher is open, swallow every key.
+  - Disable the OS's own app switcher while the app runs, and re-enable it on
+    quit.
+
+ALT+Tab / ALT+SHIFT+Tab, ALT+L / ALT+H — workspace switcher (all the same overlay)
+  - Vertical list of workspace NAMES in workspace-MRU order. The active
+    workspace is first and marked with a small dot.
+  - Hold ALT. Tab or L steps forward, SHIFT+Tab or H steps back, Up/Down also
+    move. Release ALT to switch. Esc cancels, Enter commits.
+  - Starts on the 2nd entry (previous workspace). When started with H or
+    SHIFT+Tab, starts on the last entry (least recently used).
+  - A quick tap jumps straight there without showing the overlay, so tapping
+    ALT+L repeatedly toggles between the two most recent workspaces, like a
+    quick app-switcher tap.
+  - Does nothing if there is only one workspace.
+
+ALT+SHIFT+L / ALT+SHIFT+H — move window via the workspace switcher
+  - Same overlay and controls, with a small "Move window to" header.
+  - Remember the focused window when the overlay opens. On release, move that
+    window to the chosen workspace AND switch there with it. If the old
+    workspace is now empty, delete it.
+
+ALT+N — new empty workspace
+  - Inserted right after the active one and becomes active. Ignored if the
+    active workspace is already empty.
+
+ALT+SHIFT+N — new workspace containing the focused window
+  - Like ALT+N, but the focused window moves into the new workspace.
+
+ALT+, (comma) — rename the active workspace
+  - A small centered popup with a text field, pre-filled with the current name
+    and fully selected.
+  - Enter saves, Esc cancels. Clicking away cancels and leaves focus wherever
+    the user clicked. An empty or whitespace-only name resets to the default
+    number.
+  - After Enter/Esc, give focus back to the active workspace's MRU window.
+
+User-defined app shortcuts (see section 7) — always ALT + key, optionally with
+SHIFT / CTRL / SWITCH.
+
+Ignore key auto-repeat for actions that create or move things (ALT+N,
+ALT+SHIFT+N, rename, app shortcuts). Holding a switcher key may step
+repeatedly.
+
+
+5. TRAY / MENU BAR INDICATOR
+----------------------------
+- The indicator text is ONLY the active workspace's name (semi-bold). It shows a
+  warning text until the needed OS permissions are granted, then starts
+  working automatically without a restart.
+- Menu contents:
+    * one item per workspace: "<name> — <comma-separated app names, or 'empty'>",
+      check mark on the active one; clicking it switches there;
+    * "Rename current workspace…";
+    * "App Shortcuts…";
+    * "Follow focus to other workspaces" (toggle, saved);
+    * a disabled cheat-sheet of the keybindings;
+    * "Quit (restores all windows)".
+
+
+6. OVERLAY LOOK
+---------------
+- Centered on the main screen, translucent dark/blurred rounded panel, above
+  everything including fullscreen apps, never takes focus, ignores the mouse.
+- Window switcher: horizontal grid of tiles (wraps if too many), each with the
+  app icon (64 px) and the window title (2 lines, truncated). Falls back to the
+  app name if the title is empty.
+- Workspace switcher: vertical list, one row per workspace name, width fitted
+  to the longest name.
+- The selected item MUST be very obvious. The owner asked for this explicitly:
+  a solid system-accent-colour (blue) background, white bold text, a slight
+  drop shadow. A faint highlight was rejected.
+
+
+7. APP SHORTCUTS (settings window)
+----------------------------------
+- Opened from the tray menu. A normal window listing rows:
+    [app icon] [app name] [shortcut recorder] [x] "New window / relaunch" [delete]
+- "Add App…" opens a file picker in the applications folder; several apps can
+  be picked at once.
+- Shortcut recorder: click it, press the combo. ALT is mandatory; without ALT,
+  beep and show "Must include ALT" in red. Esc cancels. Show the combo with
+  modifier symbols. A combo already used by another row is rejected and shows
+  "Already used by <app>". The built-in ALT bindings can't be recorded. While
+  recording, the existing user shortcuts must not fire.
+- Saved in the app's settings and kept across launches.
+- Behaviour when the shortcut fires:
+    * Checkbox OFF: open or focus the app the normal way, like clicking it in
+      the dock/taskbar. Follow focus may then switch to the app's workspace.
+    * Checkbox ON and the app is running:
+        - If the app has a "New Window" menu command (match the title in several
+          languages: new window / nueva ventana / nouvelle fenêtre / neues
+          fenster / nuova finestra / nova janela / nieuw venster / nowe okno),
+          trigger it. Then wait up to ~2 s for the new window, which lands in
+          the active workspace, and focus it. Suppress follow focus meanwhile.
+        - Otherwise: un-hide all of the app's windows, stop tracking them,
+          close them (do NOT quit the app), wait ~0.35 s, reopen/activate the
+          app, then focus its window in the active workspace once it appears.
+          The point is that the app ends up in the CURRENT workspace.
+    * Checkbox ON and the app isn't running: just launch it.
+
+
+8. PERSISTENCE (session restore)
+--------------------------------
+Save to a JSON file in the user's app-data folder about 1 s after any change
+(debounced, and only when the content actually changed), and also on quit.
+  {
+    "current": <index of active workspace>,
+    "workspaces": [
+      { "name": <string or null>,
+        "windows": [ { "id": <OS window id>, "app": <app identifier>,
+                       "title": <string>, "document": <file path or null> } ] }
+    ]
+  }
+
+On launch:
+  1. EXACT: every open window whose OS window id AND app identifier match a
+     saved entry goes back to that workspace. Check the app too, because window
+     ids can be reused after a reboot.
+  2. BEST GUESS: for saved entries still missing, match among the remaining
+     windows of the SAME app. Score: same document = 3, same title = 2, same
+     app only = 1. Assign greedily, highest scores first, one window per entry.
+  3. EXTRAS: windows that match nothing go into ONE new unnamed workspace,
+     added at the end.
+  Saved workspaces that got no windows aren't recreated yet. Return to the saved
+  active workspace if it has windows, otherwise the first one. Hide everything
+  else.
+  4. LATE ARRIVALS: for 60 s after launch, a new window that matches a missing
+     saved entry (same scoring, exact id wins) goes to that entry's workspace,
+     creating it again if needed (appended at the end). If that isn't the active
+     workspace, hide the window and don't follow focus to it. While waiting,
+     keep those entries in the saved file so a quick restart doesn't lose them.
+     After 60 s, drop any still-missing entries.
+  First run (no file): everything goes into workspace "1".
+The owner tested this and confirmed it works.
+
+
+9. WINDOW TRACKING — PITFALLS FOUND THE HARD WAY
+------------------------------------------------
+- Only manage real windows of normal (taskbar/dock) apps: standard windows and
+  dialogs at least ~50x50 px. Skip the manager's own windows, panels, popovers,
+  tooltips, menus and fully transparent windows.
+- Background/tray-style apps often keep INVISIBLE windows around (e.g. a
+  hidden preferences window). Never adopt a window unless it is actually shown
+  or minimised. Otherwise it shows up in the window switcher.
+- Some APIs that list an app's windows only return windows on the CURRENT OS
+  virtual desktop. While a fullscreen app is in front (often its own virtual
+  desktop), every other window "disappears" from that list. Never decide a
+  window is closed just because it is missing from that list. Use the system
+  compositor / window server, which sees all desktops, to decide whether a
+  window still exists. Otherwise the window switcher inside a fullscreen game
+  only shows the game.
+- Some apps (Electron-style chat apps were the example) "close" a window by
+  hiding it instead of destroying it. The window still exists and still
+  belongs to the visible desktop, but isn't drawn. Treat "belongs to a
+  currently visible desktop but not drawn" as closed. Treat "only on
+  desktops that aren't visible" as alive. Windows of apps the user hid on
+  purpose (an app-wide hide) and windows the manager itself hid are alive.
+  NOTE: this specific case was still reported as not working in the first
+  version. Verify it on the target OS. The "relaunch" app shortcut is the
+  owner's workaround.
+- Re-scan windows about once a second, and also immediately on "window created",
+  "focused window changed", "app launched" (retry after 0.5 s and 1.5 s,
+  because new apps aren't ready right away) and "app quit".
+- If an app doesn't respond (timeouts of about 0.25 s), skip it for that scan.
+  Don't drop its windows.
+- Keyboard interception callback must return fast: decide whether to swallow
+  the key synchronously, then do the slow work right after. Track
+  "switcher session active" synchronously in the callback so a very fast
+  modifier release is never missed. If the OS disables the hook for being
+  slow, re-enable it.
+- Modern OSes may refuse to let a background app bring itself to the front.
+  The rename popup must be a floating panel that can take keyboard focus
+  without activating the app, the way launcher/spotlight-style popups do.
+  Otherwise the popup can't receive typing.
+
+
+10. BUILD / DEV NOTES
+---------------------
+- Sign the app with a stable developer identity, not a throwaway per-build
+  signature. Otherwise the OS forgets the permissions after every rebuild and
+  the user has to grant them again each time.
+- The owner tests by rebuilding and relaunching the app themselves. Keep a
+  single build script that produces the runnable app.
+- Keep a README with the key table, persistence rules and limitations.
+
+
+11. KNOWN LIMITATIONS / OPEN ITEMS
+----------------------------------
+- Workspaces are global across all monitors (switching changes every monitor).
+- Windows on other OS virtual desktops / fullscreen apps only become known
+  once that desktop has been visited.
+- Workspace names reset only if the session file is deleted.
+- Hide-on-close apps (section 9) may still linger in their workspace.
