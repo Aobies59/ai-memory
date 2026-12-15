@@ -1,0 +1,89 @@
+MEMORY FILE CONVENTIONS
+=======================
+
+How the app memory files in this repo are written (hyprland.txt is the
+reference example). Follow these rules when creating or updating any of them.
+
+
+1. PURPOSE
+----------
+- Each file holds everything needed to rebuild one app from scratch on another
+  computer, by a person or an AI assistant with no other context.
+- It records WHAT the app does and WHY, not how one specific build did it.
+
+
+2. OS- AND LANGUAGE-INDEPENDENT (mandatory)
+-------------------------------------------
+- No programming-language code, no language names as requirements, no
+  framework or library names.
+- No OS-specific API, function, file-format or system-setting names. Describe
+  the capability instead ("list other apps' windows", "intercept global
+  keyboard shortcuts", "a panel that takes keyboard focus without activating
+  the app").
+- Keys: use neutral names defined at the top of the file (e.g. ALT, SWITCH,
+  SHIFT). Say which physical key each meant on the original machine, and that
+  the rebuild should pick the platform's equivalent.
+- Generic words for platform concepts: "tray / menu bar / panel",
+  "dock / taskbar", "OS virtual desktop", "app-data folder",
+  "system accent colour".
+- Lessons learned from one OS are written as general pitfalls ("some window
+  APIs only list windows on the current virtual desktop"), so they still help
+  on other systems.
+
+
+3. FORMAT
+---------
+- Plain text, one file per app, named <app>.txt (lowercase).
+- A title line underlined with "=". Numbered sections, each underlined with "-".
+- Short "- " bullet points, wrapped at about 80 columns. Indent sub-points.
+  Keep prose minimal.
+- Exact numbers where they matter (timeouts, delays, sizes, scores), because
+  they were tuned or confirmed.
+- Small data formats (for example saved JSON) shown as an indented sketch, with
+  field meanings, no code.
+
+
+4. SECTION ORDER (adapt names to the app)
+-----------------------------------------
+ 1. What it is: one-paragraph summary, how it runs, permissions it needs.
+ 2. Terms / names used in the file (modifier keys, core concepts).
+ 3. Core rules: the invariants that must always hold.
+ 4. Controls: every keybinding or input with its exact behaviour, including
+    edge cases (where a selection starts, quick taps, cancel/commit keys,
+    key-repeat).
+ 5. UI surfaces: what each one shows (tray item, menus, popups).
+ 6. Look and feel: only requirements the owner asked for or rejected, stated
+    as such ("must be very obvious: solid accent colour... a faint
+    highlight was rejected").
+ 7+. One section per larger feature (settings window, persistence, ...):
+    behaviour, step-by-step algorithms, file formats.
+ Then:
+  - Pitfalls found the hard way: problems hit while building and the rule that
+    fixed each one.
+  - Build / dev notes: how the owner builds and tests, anything that saved
+    them friction.
+  - Known limitations / open items: including bugs that were reported and NOT
+    fixed, clearly marked.
+
+
+5. CONTENT RULES
+----------------
+- Record the owner's decisions and corrections, not just the final state,
+  whenever the reason matters (e.g. "changed from Cmd to Alt at the owner's
+  request", "faint highlight rejected").
+- Note what the owner tested and confirmed works.
+- Mark unresolved problems honestly ("still reported as not working; verify on
+  the target OS") and mention any workaround.
+- No secrets, personal data, machine paths, account names or signing
+  identities.
+- Don't copy the code's structure (classes, file names). Describe behaviour and
+  algorithms.
+
+
+6. MAINTENANCE WORKFLOW
+-----------------------
+- Starting a new project: pull this repo first, then decide whether the project
+  uses an existing memory file or gets a new one.
+- After every big enough change to a project: update its memory file (ask the
+  owner first).
+- After every update: commit and push this repo straight to main.
