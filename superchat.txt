@@ -1,7 +1,9 @@
 SUPERCHAT
 =========
 
-Status (2026-12-15): planning done, nothing built yet.
+Status (2026-12-15): core running with all six networks; Telegram, WhatsApp
+and Discord connected and syncing for the owner. Beeper-style chat list
+features, background mode and notifications built. Chat view still basic.
 
 
 1. WHAT IT IS
@@ -14,6 +16,9 @@ Status (2026-12-15): planning done, nothing built yet.
 - Runs fully on the user's computer: no server of any kind, own or third
   party. Each network is reached directly from the computer.
 - Must use a native UI toolkit for the OS, not a web-view app.
+- Keeps running in the background with a tray / menu bar icon (like Beeper),
+  so messages keep syncing while the window is closed.
+- Permissions: system notifications.
 
 
 2. TERMS
@@ -24,6 +29,11 @@ Status (2026-12-15): planning done, nothing built yet.
 - Core: the background engine that runs all bridges and stores chats.
 - Local connector: the piece written for this app that stands in for the
   chat-protocol server the bridges normally talk to.
+- Account data: per-chat settings a chat client sends to a bridge (marked
+  unread, tags such as pinned or low priority, mute).
+- History sync (backfill): the bridges fetching older messages for each chat.
+- CMD: the platform's main shortcut modifier (Command on the original Mac);
+  the rebuild should use the platform's equivalent.
 
 
 3. CORE DECISIONS
@@ -39,55 +49,269 @@ Status (2026-12-15): planning done, nothing built yet.
       events, members, media and tags in a local database and pushes events
       to the UI. This mirrors what Beeper's own on-device mode does.
     - The core runs as a separate helper process inside the app bundle. The
-      UI talks to it over a local socket with JSON-RPC. Reason: a crash in
-      one network doesn't take down the UI.
+      UI talks to it over a local socket in the app-data folder with
+      newline-delimited JSON-RPC. Reason: a crash in one network doesn't
+      take down the UI. The UI starts the core if it isn't running and stops
+      it when the app quits.
+    - Each bridge keeps its own database file; the core keeps one more for
+      the chats it shows.
 - Login flows are generic: the bridge framework describes every login as
-  steps (text input, cookies from a sign-in web page, or a QR code to show
-  and wait on). A few generic login screens cover all networks.
+  steps (text input, cookies from a sign-in web page, or a QR code / pairing
+  code to show and wait on). A few generic login screens cover all networks.
 - Official vs unofficial, as of 2026-12:
     - Telegram and Slack: official APIs, no risk to the account.
     - WhatsApp and Signal: linked-device protocols, low risk.
     - Instagram and Discord: reverse-engineered, real risk of a ban.
-- Discord's modern bridge exists only on a pre-release branch (2026-12).
-  Fallback: the legacy Discord bridge with a small adapter.
+- Discord's modern bridge exists only on a pre-release branch (2026-12). It
+  compiles and works with the same core.
+- Bridge settings chosen for a single local user:
+    - History sync on: 50 messages per chat at first, up to 500 when
+      catching up, queue batches of 100, 5 s between batches, at most 5
+      batches per chat.
+    - Chat names come from the network even for 1:1 chats.
+    - No bridge notice messages in chats.
+    - Logging out deletes that account's chats.
+- Per-network defaults the app sets over each bridge's own defaults (the
+  user's config file can still override them):
+    - WhatsApp contact names WITHOUT the bridge's default " (WA)" suffix
+      (owner's request; the network badge on the avatar already says it).
 
 
-4. UI TO REPLICATE (Beeper-style)
----------------------------------
-- Three columns: sidebar (Inbox, per-network and per-account filters, Low
-  priority, Archive), chat list, chat view.
-- Unified inbox sorted by most recent activity, a network badge on each
-  avatar, unread counts.
-- Per-chat actions: pin, archive, mark unread, low priority, mute, reminder.
-- Command bar to jump to any chat. Keyboard-first navigation.
-- Messages: replies, reactions, edits, deletes, media, files, link previews,
-  read receipts, typing indicators.
-- Search across all networks. System notifications with inline reply. Tray
-  item. Starts at login.
+4. CONTROLS
+-----------
+- Esc steps back one level, in this order:
+    1. search has text -> clear the search;
+    2. replying to a message -> cancel the reply;
+    3. a chat is open -> close it, back to the "Select a chat" screen
+       (owner's request).
+  Does nothing while a dialog or sheet is open (they handle Esc
+  themselves), or while an input method is composing text.
+- CMD+F (Find Chat) focuses the search field.
+- CMD+SHIFT+N opens Add Account.
+- CMD+W closes the window; the app keeps running in the background.
+  CMD+Q quits, after a confirmation (owner's request).
+- Right-click a chat in the list:
+    - Mark as Read / Mark as Unread (whichever applies).
+    - Pin / Unpin.
+    - Archive / Move to Inbox.
+    - Move to Low Priority / Remove from Low Priority.
 
 
-5. BUILD ORDER
+5. UI SURFACES
 --------------
-- Telegram first (official API, safe to debug against), then the UI shell,
-  then WhatsApp and Signal, then Slack, then Instagram and Discord, then the
-  Beeper-style organising features, then polish.
+- Main window, three columns:
+    - Sidebar: Inbox, Low Priority, Archive (with unread counts), then one
+      entry per connected network. At the bottom: Add account, accounts
+      button, and the sync progress bar (section 8).
+    - Chat list: search field on top, then chats. Pinned chats first, then
+      by latest activity. Each row: avatar with a network badge, name, muted
+      bell, time, preview ("You: ..." for own messages, "Sender: ..." in
+      groups), pin icon, unread count or unread dot.
+    - Chat view: messages with day dividers, bubbles, replies, reactions,
+      media, and a composer with reply support. Floating scroll-to-bottom
+      button (section 11).
+- Add account sheet: network grid -> network setup form (only if needed)
+  -> choice of sign-in method -> login steps -> done.
+- Accounts sheet: accounts per network with their connection state, log out
+  (with confirmation), add account.
+- Tray / menu bar icon: two speech bubbles, filled when there are unread
+  chats. Menu: Open Superchat, unread chat count, sync progress while
+  syncing, Add Account, Quit.
+- Help menu has "Send Test Notification" (posts a sample notification).
 
 
-6. KNOWN LIMITATIONS / OPEN ITEMS
----------------------------------
+6. ADDING ACCOUNTS (owner asked for this in the app, not in a config file)
+--------------------------------------------------------------------------
+- A network can declare setup fields that must be filled before any login.
+  Telegram needs an app api_id (number) and api_hash (secret), created by the
+  owner at Telegram's developer site; the form links to it.
+- Saving writes the values to the user's config file (readable only by the
+  user), then restarts just that network so login can start, without
+  restarting the app.
+- A network missing its setup shows "Needs setup" in the network grid.
+- Login steps are shown as the bridge describes them: forms with text,
+  password and choice fields; QR codes; pairing codes. Leaving the sheet
+  cancels the login in progress.
+- Cookie / web sign-in steps (Instagram, Discord browser login, Slack
+  token+cookie) are listed but NOT built yet.
+
+
+7. CHAT STATES (inbox, archive, low priority, pinned, unread)
+-------------------------------------------------------------
+- Mark as Unread: shows an unread dot until the chat is read or Mark as Read
+  is chosen. Marking the open chat unread also closes it (an open chat is
+  marked read as soon as a message arrives). Sent to the network too, where
+  it supports it (WhatsApp, Telegram).
+- Archive: the chat moves to the Archive tab until someone else sends a NEW
+  message in it, then it returns to the inbox. Old messages arriving through
+  history sync don't count: the message must be newer than everything in the
+  chat and from the last 24 hours. Own messages don't count. App-only: the
+  bridges can't archive on the network from the client side.
+- The bridges themselves archive long-inactive chats on first sync (as
+  Beeper does), so the Archive tab starts full.
+- Low priority: stays in the Low Priority tab until moved back, whatever
+  messages arrive (owner's request), and is always treated as muted, even if
+  the network reports it unmuted. The mute is also sent to the network.
+  Removing low priority unmutes (it doesn't remember an earlier mute).
+- Pin: pinned chats stay above all others in every list, with a pin icon.
+  Sent to the network too (WhatsApp, Telegram); WhatsApp allows only 3 pins,
+  extra ones stay pinned in the app only.
+- Mark as Read also sends a read receipt for the newest message.
+- A chat counts as read only while the window is in front with that chat
+  open; when the window comes back to the front, the open chat is marked
+  read then.
+
+
+8. SYNC PROGRESS BAR (owner's request: "so I can see it's doing something")
+---------------------------------------------------------------------------
+- At the bottom of the sidebar while any network is syncing; slides away
+  when done.
+- Progress = chats whose history sync finished / chats with a history-sync
+  task, read from each bridge's own history-sync queue. A chat is finished
+  when the network has no older messages or the per-chat fetch limit is
+  reached.
+- An account still connecting (no chats yet) shows "Connecting to <network>"
+  with an indeterminate bar.
+- Label: "Syncing <network>..." or "Syncing N networks...", plus "X of Y
+  chats synced". Hover shows per-network counts.
+- The core recomputes it every second and pushes it to the UI only when it
+  changes.
+
+
+9. SEARCH
+---------
+- A search field at the top of the chat list (a standard toolbar search
+  field was tried and rejected: it sits far from the list it filters).
+- Searches chat names in every tab (inbox, low priority, archive) and every
+  network, ignoring case and accents.
+- Names that start with the text come first, then other matches; each group
+  by latest activity.
+- In results, archived chats show an archive-box icon and low-priority chats
+  a down-arrow icon (owner's request); inbox chats show neither.
+- Message text is NOT searched yet (would need a search index in the core).
+
+
+10. BACKGROUND MODE
+-------------------
+- One main window only. Closing it keeps the app and core running; the
+  dock / taskbar icon disappears while the window is closed and comes back
+  when it reopens.
+- Reopening the app (launching it again, tray menu, clicking a notification)
+  brings the same window back without restarting the core.
+- Quit asks "Quit Superchat?" and explains that chats stop syncing; Cancel
+  keeps it running. Logout, restart and shutdown skip the question so they
+  are never held up.
+
+
+11. CHAT VIEW SCROLLING
+-----------------------
+- Scroll-to-bottom button: round, frosted, bottom-right corner of the chat,
+  appears when scrolled more than 400 points up from the newest message;
+  clicking it animates to the newest message.
+- New messages scroll into view on their own only if already within 80
+  points of the bottom, or if they're your own. Otherwise the view stays put
+  and the button shows a count of new messages, reset on reaching the bottom.
+
+
+12. NOTIFICATIONS
+-----------------
+- One system notification per new message, grouped per chat.
+    - 1:1 chat: title = person, body = message.
+    - Group: title = group name, body = "Sender: message".
+    - Media shown as "Photo", "Video", "Voice message", file name,
+      "Location", with an emoji in front.
+- Not shown for: own messages (from any device), muted and low-priority
+  chats, the chat the user is looking at (open with the window in front),
+  edits, and messages older than 2 minutes when they reach the app (history
+  sync, catch-up after a restart).
+- Actions: click opens the app on that chat; Reply sends text from the
+  notification and marks the chat read; Mark as Read.
+- A chat's notifications are removed once it's read, here or elsewhere.
+- Owner confirmed notifications appear (test notification, 2026-12-15).
+
+
+13. PITFALLS FOUND THE HARD WAY
+-------------------------------
+- Read receipts sent to a bridge must be flagged as ephemeral events.
+  Without the flag the bridge treats them as normal events without a sender
+  and crashes handling them, so read status never reached any network.
+- Per-chat settings (unread, tags, mute) reach a bridge as room account data
+  with the local user as sender; the bridge only acts on content it can
+  parse into its own types, so round-trip the content through the bridge
+  framework's serialiser before handing it over.
+- The bridge framework's event content uses its own serialiser; generic
+  serialisation of event content silently loses fields.
+- The bridge framework only syncs tags from the network if an allow-list of
+  tags is configured; empty list = tags are never synced. Currently empty,
+  so pins/archives made on the phone don't show up (see limitations).
+- Display names already stored keep their old format after changing a
+  bridge's name template; the bridge only rebuilds a name when that contact
+  changes. A one-time rename of stored names was needed after dropping
+  " (WA)".
+- Some systems never fire a bare Esc as a menu shortcut (the window turns
+  it into "cancel" first). Catch Esc in an app-wide key handler instead.
+- A standard search field placed in a list column may be moved to the
+  window toolbar by the UI toolkit; build a custom field instead.
+- A chat that's merely selected is not being read: only mark read while the
+  window is in front.
+- The Discord, Slack and HTTP-client libraries need Beeper's forks
+  (replacement directives copied from the bridges' own build files).
+- The Signal bridge links a native crypto library that must be built from
+  source at the exact version the bridge pins.
+
+
+14. BUILD / DEV NOTES
+---------------------
+- One build script builds the Signal crypto library (cached), the core,
+  a command-line test client, and the UI, then assembles and signs the app
+  bundle.
+- Command-line test client: list networks, log in (prints QR codes), list
+  chats and messages, send, react, mark read, watch pushed events. Useful
+  for testing the core without the UI.
+- The core logs to a file in the app-data folder; the UI logs notification
+  events to the system log.
+- Build order: Telegram first (official API, safe to debug against), then
+  the UI shell, then WhatsApp and Signal, then Slack, then Instagram and
+  Discord, then the Beeper-style organising features, then polish.
+
+
+15. KNOWN LIMITATIONS / OPEN ITEMS
+----------------------------------
 - Messages arrive only while the app runs (no server means no push).
 - WhatsApp needs the phone opened about every 14 days. Signal unlinks a
   device after about 30 days of inactivity.
 - The bridges are under a copyleft network licence. Fine for personal use,
   but publishing the app would require releasing it under the same licence.
-- The Signal bridge needs a native crypto library built from source, which
-  is the hardest build step.
+- Cookie / web sign-in login steps not built (Instagram, Discord browser
+  login, Slack).
+- Pins, archives and low priority set on the phone don't sync into the app
+  (tag allow-list empty, see pitfalls).
+- Chat view is basic: no typing indicators, link previews or message search
+  yet; not yet compared against Beeper's design.
+- Contacts whose network name is invisible (e.g. a single soft hyphen) show a
+  blank name; could fall back to the phone number.
+- No app icon yet (dialogs show a blank one). Doesn't start at login yet.
+- A notification from a real incoming message not yet confirmed by the
+  owner (only the test notification).
 
 
-7. OS-SPECIFIC NOTES: macOS
----------------------------
+16. OS-SPECIFIC NOTES: macOS
+----------------------------
 - UI in SwiftUI. The core is a Go helper binary inside the .app bundle.
 - Sign with the Apple Development certificate and a fixed bundle ID, so
   keychain access and notification permission survive rebuilds.
 - Build tools needed: Xcode, Go, Rust and cmake (Rust and cmake are for the
   Signal crypto library).
+- Background mode: the app switches between a regular app (Dock icon) while
+  the window is open and an accessory app (menu bar only) while it's closed.
+  Other OSes: hide the taskbar entry the platform's own way, or keep it.
+- A menu item with a bare Esc shortcut never fires on macOS; Esc is caught
+  with a local key-event monitor that only acts on the main window with no
+  sheet or modal open.
+- The SwiftUI searchable modifier on the middle column of a three-column
+  split view always lands in the window toolbar, ignoring the requested
+  placement; hence the custom search field.
+- Quit confirmation skips when the quit comes with a quit reason (logout,
+  restart, shutdown).
+- In zsh, "log" is a shell built-in; call the system log tool by its full
+  path when reading the unified log.
