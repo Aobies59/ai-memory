@@ -112,6 +112,11 @@ features, background mode and notifications built. Chat view still basic.
       button (section 11).
 - Add account sheet: network grid -> network setup form (only if needed)
   -> choice of sign-in method -> login steps -> done.
+- Network icons (sidebar, avatar badges, add-account grid, accounts list):
+  each network's real logo in white on a rounded square of its brand
+  colour; Instagram's square uses its yellow-to-purple gradient. Logos are
+  single-colour vector shapes from Simple Icons (public domain), embedded in
+  the app so they don't depend on the networks' apps being installed.
 - Accounts sheet: accounts per network with their connection state, log out
   (with confirmation), add account.
 - Tray / menu bar icon: two speech bubbles, filled when there are unread
@@ -132,8 +137,28 @@ features, background mode and notifications built. Chat view still basic.
 - Login steps are shown as the bridge describes them: forms with text,
   password and choice fields; QR codes; pairing codes. Leaving the sheet
   cancels the login in progress.
-- Cookie / web sign-in steps (Instagram, Discord browser login, Slack
-  token+cookie) are listed but NOT built yet.
+- Web sign-in (Instagram "Cookies", Slack "Auth token & cookie", Discord
+  "Browser"): opens a separate "Sign in to <network>" window on the
+  network's own login page. Owner confirmed it works (2026-12-15).
+    - Fresh private browsing session per sign-in: nothing shared with the
+      system browser, nothing kept afterwards. The app never sees the
+      password.
+    - Collects exactly the values the bridge's step lists, from any of the
+      sources it names: cookies (matched by name and domain), local storage,
+      headers or body fields of the page's own requests (captured by
+      wrapping the page's request functions), redirect URLs, and the result
+      of the bridge's own extraction script. Values failing the bridge's
+      validation pattern are ignored.
+    - Runs the bridge's start-of-page script and extraction script; sets any
+      initial cookies the bridge provides; identifies as a normal desktop
+      browser unless the bridge asks for the unmodified one.
+    - Closes and submits by itself once every required value is in AND the
+      page is at the URL the bridge waits for (Instagram waits for the inbox).
+      Closed early by the user: submits if everything required was already
+      collected, otherwise the sheet offers "Open Sign-in Window Again".
+    - Pop-ups (e.g. "Log in with Facebook") open in the same window.
+    - The bridge's own step text ("paste a JSON object with your cookies")
+      is hidden, since the window replaces it.
 
 
 7. CHAT STATES (inbox, archive, low priority, pinned, unread)
@@ -156,6 +181,10 @@ features, background mode and notifications built. Chat view still basic.
 - Pin: pinned chats stay above all others in every list, with a pin icon.
   Sent to the network too (WhatsApp, Telegram); WhatsApp allows only 3 pins,
   extra ones stay pinned in the app only.
+- Pinned chats can be reordered by drag and drop (owner confirmed it works).
+  The order is app-only, stored per chat as a number (lower = higher up);
+  a newly pinned chat goes to the top of the pinned group. Dragging is off in
+  search results, which are ranked by match.
 - Mark as Read also sends a read receipt for the newest message.
 - A chat counts as read only while the window is in front with that chat
   open; when the window comes back to the front, the open chat is marked
@@ -176,6 +205,11 @@ features, background mode and notifications built. Chat view still basic.
   chats synced". Hover shows per-network counts.
 - The core recomputes it every second and pushes it to the UI only when it
   changes.
+- A chat whose history fetch failed counts as done: the bridges retry a
+  failed fetch about an hour later, which made the bar look stuck at "48 of
+  49". Rule: a chat whose next attempt is scheduled more than a minute away
+  is "waiting for a retry" (normal batches are seconds apart). Hover text
+  adds "(N chats will retry later)".
 
 
 9. SEARCH
@@ -254,6 +288,12 @@ features, background mode and notifications built. Chat view still basic.
   window toolbar by the UI toolkit; build a custom field instead.
 - A chat that's merely selected is not being read: only mark read while the
   window is in front.
+- Some vector-graphics renderers misread SVG arc commands written in compact
+  form (flags run together, e.g. "0 00-.08"), bending the shape: Discord's
+  logo came out distorted. Rewrite path data with every number and flag
+  separated before embedding a logo.
+- A history fetch that times out isn't retried for about an hour by the
+  bridges; anything showing progress must not treat that chat as stuck.
 - The Discord, Slack and HTTP-client libraries need Beeper's forks
   (replacement directives copied from the bridges' own build files).
 - The Signal bridge links a native crypto library that must be built from
@@ -282,8 +322,6 @@ features, background mode and notifications built. Chat view still basic.
   device after about 30 days of inactivity.
 - The bridges are under a copyleft network licence. Fine for personal use,
   but publishing the app would require releasing it under the same licence.
-- Cookie / web sign-in login steps not built (Instagram, Discord browser
-  login, Slack).
 - Pins, archives and low priority set on the phone don't sync into the app
   (tag allow-list empty, see pitfalls).
 - Chat view is basic: no typing indicators, link previews or message search
@@ -313,5 +351,13 @@ features, background mode and notifications built. Chat view still basic.
   placement; hence the custom search field.
 - Quit confirmation skips when the quit comes with a quit reason (logout,
   restart, shutdown).
+- The web sign-in window is a WebKit web view with a non-persistent data
+  store. Its default user agent omits the browser name, so "Version/x
+  Safari/x" is appended to it (some sites otherwise call the browser
+  unsupported). The bridge's extraction script runs as a document-end user
+  script in the page's own context and reports back through a script
+  message handler.
+- The system SVG renderer (used for the embedded logos) is the one that
+  misreads compact arc flags; set CORESVG_VERBOSE=1 to see its warnings.
 - In zsh, "log" is a shell built-in; call the system log tool by its full
   path when reading the unified log.
