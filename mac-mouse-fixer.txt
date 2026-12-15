@@ -1,0 +1,113 @@
+MAC MOUSE FIXER
+===============
+
+*** MACOS-ONLY APP ***
+This app exists only to fix macOS behaviour. Other systems (Windows, most
+Linux desktops) already behave this way out of the box: separate scroll
+direction for mouse and touchpad, and the mouse side buttons go back/forward.
+Rebuild it only on macOS (or on another OS that has the same two problems).
+
+
+1. WHAT IT IS
+-------------
+- A small background app that lives only in the menu bar (no dock icon, no
+  windows). It makes a regular mouse behave like on Windows:
+    - Reverses the mouse wheel scroll direction, without touching the
+      trackpad (macOS has one shared "natural scrolling" setting for both).
+    - The mouse side buttons go back / forward, like on Windows.
+- Starts automatically when the user logs in.
+- Needs the OS permission to watch and modify global input events
+  (accessibility / input-monitoring style permission). Without it nothing works.
+
+
+2. TERMS
+--------
+- BACK button: mouse side button 4 (numbered 3 when counting from 0).
+- FORWARD button: mouse side button 5 (numbered 4 when counting from 0).
+- Wheel mouse: a regular mouse with a scroll wheel (notched or free-spinning).
+- Gesture device: trackpad, or a touch-surface mouse that scrolls like one.
+
+
+3. CORE RULES
+-------------
+- Scroll reversal applies ONLY to wheel mice. Trackpad scrolling is never
+  changed.
+- Side buttons are swallowed (both press and release) and replaced by a
+  navigation action, so apps that already understand those buttons don't
+  navigate twice.
+- All other input passes through untouched.
+
+
+4. CONTROLS / BEHAVIOUR
+-----------------------
+- Scroll reversal: negate both vertical and horizontal scroll amounts of
+  every wheel-mouse scroll event (all representations of the amount: line
+  delta, fine/fixed-point delta and pixel delta), in place, before apps see it.
+- Telling mouse from trackpad, per scroll event:
+    - Non-continuous (line-based) scroll  -> wheel mouse.
+    - Continuous scroll with no gesture phase and no momentum phase
+      -> wheel mouse (smooth/free-spin mice).
+    - Continuous scroll with a gesture or momentum phase -> trackpad (left
+      alone). A touch-surface mouse is treated like a trackpad.
+- BACK press -> "navigate back"; FORWARD press -> "navigate forward". Acts on
+  press, nothing on release.
+- Navigation is done by faking the OS "two-finger swipe back/forward"
+  navigation gesture, not by a keyboard shortcut. Reason: shortcuts differ
+  per app and per keyboard layout (bracket keys move on non-US layouts, and
+  in code editors cmd+bracket means indent). The swipe works in every app that
+  supports trackpad swipe navigation (browsers, file manager, ...).
+- The navigation action is posted after the event filter returns, not from
+  inside it.
+
+
+5. UI SURFACES
+--------------
+- Menu bar icon: a mouse symbol. Shown dimmed while the input permission is
+  missing.
+- Menu:
+    - "Reverse Mouse Scrolling" (checkmark toggle, default ON).
+    - "Side Buttons Go Back / Forward" (checkmark toggle, default ON).
+    - "Launch at Login" (checkmark toggle).
+    - "Grant Accessibility Permission..." (only while permission missing):
+      shows the OS prompt and opens the relevant privacy settings page.
+    - "Quit".
+- Toggles take effect immediately and are saved between runs.
+
+
+6. STARTUP AND PERMISSION
+-------------------------
+- On first ever launch, register the app to launch at login (default ON).
+  The user can turn it off from the menu.
+- On launch, ask for the input permission (OS prompt). If not yet granted,
+  re-check every 2 s and start working as soon as it is granted, no restart
+  needed.
+- If the OS disables the event filter (timeout / user input), re-enable it
+  immediately.
+
+
+7. PITFALLS FOUND THE HARD WAY
+------------------------------
+- The input permission is tied to the app's code signature. Signing with a
+  throw-away (ad-hoc) signature means the permission is lost on every rebuild;
+  sign with a stable developer identity.
+- Launch-at-login registration needs a proper installed app bundle (put it in
+  the system applications folder), not a loose executable.
+
+
+8. BUILD / DEV NOTES
+--------------------
+- Built from the command line with a build script (no IDE project): compile,
+  assemble the app bundle, sign, optionally install to the applications
+  folder and restart it.
+- Universal binary (both ARM and Intel).
+
+
+9. KNOWN LIMITATIONS / OPEN ITEMS
+---------------------------------
+- NOT YET TESTED BY THE OWNER (as of 2026-12-15): scroll reversal, trackpad
+  being left alone, and side-button navigation all still need confirming with
+  a real mouse.
+- The faked swipe gesture uses undocumented event fields; it may break in a
+  future OS update. Fallback idea: send the app's back/forward keyboard
+  shortcut, or pass the raw buttons to apps known to handle them.
+- Apps without swipe navigation support won't react to the side buttons.
