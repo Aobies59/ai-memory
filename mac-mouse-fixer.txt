@@ -104,9 +104,9 @@ Rebuild it only on macOS (or on another OS that has the same two problems).
 
 9. KNOWN LIMITATIONS / OPEN ITEMS
 ---------------------------------
-- NOT YET TESTED BY THE OWNER (as of 2026-12-15): scroll reversal, trackpad
-  being left alone, and side-button navigation all still need confirming with
-  a real mouse.
+- No known bugs. Owner tested and confirmed on 2026-12-15 that everything
+  works: wheel scroll reversed, trackpad left alone, side buttons go
+  back/forward (swipe direction mapping as described above is correct).
 - The faked swipe gesture uses undocumented event fields; it may break in a
   future OS update. Fallback idea: send the app's back/forward keyboard
   shortcut, or pass the raw buttons to apps known to handle them.
