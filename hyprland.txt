@@ -232,11 +232,21 @@ The owner tested this and confirmed it works.
   hiding it instead of destroying it. The window still exists and still
   belongs to the visible desktop, but isn't drawn. Treat "belongs to a
   currently visible desktop but not drawn" as closed. Treat "only on
-  desktops that aren't visible" as alive. Windows of apps the user hid on
-  purpose (an app-wide hide) and windows the manager itself hid are alive.
-  NOTE: this specific case was still reported as not working in the first
-  version. Verify it on the target OS. The "relaunch" app shortcut is the
-  owner's workaround.
+  desktops that aren't visible" as alive. Windows the manager itself hid
+  are alive.
+- [macOS ONLY] Some macOS apps (Beeper, Discord and other Electron apps)
+  hide the WHOLE APP when you close their window with the close shortcut,
+  exactly as if you'd used the OS "hide app" command. The first version kept
+  hidden apps' windows in their workspace, so these closed windows lingered
+  and showed up in the window switcher. The close BUTTON only closed the
+  window, so it worked. Native apps (e.g. Telegram) only close the window.
+  The owner chose this fix: when an app is hidden, its windows LEAVE their
+  workspace (windows the manager had hidden are put back at their saved
+  position first, so they don't come back off-screen). When the app comes
+  back, its windows are adopted into the CURRENT workspace like new ones.
+  Trade-off accepted: an app hidden with "hide app" also returns in the
+  current workspace, not its old one. Confirmed working with Beeper.
+  Other OSes don't have app-wide hiding, so this doesn't apply there.
 - Re-scan windows about once a second, and also immediately on "window created",
   "focused window changed", "app launched" (retry after 0.5 s and 1.5 s,
   because new apps aren't ready right away) and "app quit".
@@ -269,4 +279,5 @@ The owner tested this and confirmed it works.
 - Windows on other OS virtual desktops / fullscreen apps only become known
   once that desktop has been visited.
 - Workspace names reset only if the session file is deleted.
-- Hide-on-close apps (section 9) may still linger in their workspace.
+- [macOS ONLY] Hidden apps return in the current workspace, not their old
+  one (see section 9).
