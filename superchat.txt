@@ -11,8 +11,8 @@ features, background mode and notifications built. Chat view still basic.
 - A personal desktop chat app that combines WhatsApp, Signal, Instagram,
   Discord, Telegram and Slack in one inbox.
 - Copies Beeper's look and behaviour as closely as possible (owner's
-  request). Personal use only, never published. Uses its own name and icon,
-  not Beeper's branding.
+  request). Built for the owner's own use, and published as open source
+  (see section 14). Uses its own name and icon, not Beeper's branding.
 - Runs fully on the user's computer: no server of any kind, own or third
   party. Each network is reached directly from the computer.
 - Must use a native UI toolkit for the OS, not a web-view app.
@@ -237,14 +237,33 @@ features, background mode and notifications built. Chat view still basic.
   are never held up.
 
 
-11. CHAT VIEW SCROLLING
------------------------
+11. CHAT VIEW: SCROLLING AND MEDIA
+----------------------------------
 - Scroll-to-bottom button: round, frosted, bottom-right corner of the chat,
   appears when scrolled more than 400 points up from the newest message;
   clicking it animates to the newest message.
 - New messages scroll into view on their own only if already within 80
   points of the bottom, or if they're your own. Otherwise the view stays put
   and the button shows a count of new messages, reset on reaching the bottom.
+- Instagram reels and posts shared in a chat (owner's request: watch a reel
+  without opening Instagram, as in Beeper):
+    - Shown as the real video or picture at its own shape, at most 280 x 420
+      points, with an "Open reel in Instagram" link. The bubble's text,
+      which is only the reel's link, is hidden.
+    - Videos show a still frame with a play button; clicking plays them in
+      the bubble with the system player's compact controls (a bar along the
+      bottom, plus full screen and volume). They loop like on Instagram and
+      stop when scrolled out of view.
+    - Reels arriving live come as videos. Reels from history sync come as a
+      preview image only, marked as "unresolved media" (the owner had 583).
+      When one scrolls into view the app asks the bridge to fetch it ("Loading
+      reel..." over the preview), as Beeper does; the bridge replaces the
+      preview with the video through an edit. Each is requested once; a
+      failure shows "Couldn't load the reel". One fetch = one request to
+      Instagram, the same one Beeper makes.
+    - An edit that carries media replaces the whole message (type, file,
+      size), keeping what it replied to; edits flagged "don't render edited"
+      don't show "edited".
 
 
 12. NOTIFICATIONS
@@ -292,6 +311,10 @@ features, background mode and notifications built. Chat view still basic.
   form (flags run together, e.g. "0 00-.08"), bending the shape: Discord's
   logo came out distorted. Rewrite path data with every number and flag
   separated before embedding a logo.
+- A system video player's default "floating" controls are built for large
+  windows; in a chat-bubble-sized video they overlap. Use the player's
+  compact "inline" style instead (owner preferred the system controls at a
+  smaller size over custom ones).
 - A history fetch that times out isn't retried for about an hour by the
   bridges; anything showing progress must not treat that chat as stuck.
 - The Discord, Slack and HTTP-client libraries need Beeper's forks
@@ -313,6 +336,26 @@ features, background mode and notifications built. Chat view still basic.
 - Build order: Telegram first (official API, safe to debug against), then
   the UI shell, then WhatsApp and Signal, then Slack, then Instagram and
   Discord, then the Beeper-style organising features, then polish.
+- Published (2026-12-15) at https://github.com/Aobies59/superchat, public.
+    - Licence: AGPL-3.0, required because the six bridges and Signal's
+      crypto library are AGPL-3.0 (the owner's usual PolyForm Noncommercial
+      licence adds a no-commercial-use restriction the AGPL forbids, so it
+      can't be used). Other libraries are MPL-2.0, GPL-3.0, MIT or BSD, all
+      compatible. README credits Simple Icons (CC0) for the logos.
+    - Never in the repo: user data (accounts, chats, cookies, network
+      setup values, logs all live in the app-data folder), build output, the
+      vendored native libraries. The ignore list also covers databases,
+      logs, env files, config files and certificate/key files.
+    - Before each publish, scan the files for keys, tokens, emails, phone
+      numbers, home paths and contact names. The signing certificate is
+      looked up at build time, never named in the repo.
+    - Commits use the owner's GitHub no-reply email (set for this repo only),
+      not their personal address.
+- Ban risk (researched 2026-12-15): no published numbers and no confirmed
+  ban caused by Beeper-style use alone. Discord's rules forbid self-bots and
+  modified clients and a few bridge users had accounts disabled; Instagram
+  mostly shows security checkpoints (captcha, confirm login), which 2FA
+  makes rarer. README warns that Instagram and Discord may ban accounts.
 
 
 15. KNOWN LIMITATIONS / OPEN ITEMS
@@ -320,8 +363,8 @@ features, background mode and notifications built. Chat view still basic.
 - Messages arrive only while the app runs (no server means no push).
 - WhatsApp needs the phone opened about every 14 days. Signal unlinks a
   device after about 30 days of inactivity.
-- The bridges are under a copyleft network licence. Fine for personal use,
-  but publishing the app would require releasing it under the same licence.
+- The bridges are under a copyleft network licence (AGPL-3.0), so the app
+  is published under it too.
 - Pins, archives and low priority set on the phone don't sync into the app
   (tag allow-list empty, see pitfalls).
 - Chat view is basic: no typing indicators, link previews or message search
@@ -359,5 +402,11 @@ features, background mode and notifications built. Chat view still basic.
   message handler.
 - The system SVG renderer (used for the embedded logos) is the one that
   misreads compact arc flags; set CORESVG_VERBOSE=1 to see its warnings.
+- The video player (AVKit) and AVFoundation must be linked explicitly in the
+  Swift package. Without it the app compiles but crashes the moment a video
+  starts ("failed to demangle superclass of VideoPlayerView ...
+  AVPlayerView"), leaving the core running on its own. Stored media files
+  have no extension, so pass the MIME type to the asset
+  (AVURLAssetOverrideMIMETypeKey).
 - In zsh, "log" is a shell built-in; call the system log tool by its full
   path when reading the unified log.
