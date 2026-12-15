@@ -1,0 +1,93 @@
+SUPERCHAT
+=========
+
+Status (2026-12-15): planning done, nothing built yet.
+
+
+1. WHAT IT IS
+-------------
+- A personal desktop chat app that combines WhatsApp, Signal, Instagram,
+  Discord, Telegram and Slack in one inbox.
+- Copies Beeper's look and behaviour as closely as possible (owner's
+  request). Personal use only, never published. Uses its own name and icon,
+  not Beeper's branding.
+- Runs fully on the user's computer: no server of any kind, own or third
+  party. Each network is reached directly from the computer.
+- Must use a native UI toolkit for the OS, not a web-view app.
+
+
+2. TERMS
+--------
+- Bridge: Beeper's open-source per-network connector code (one per network).
+  It contains the network protocol logic, kept separate from the chat-protocol
+  layer that Beeper uses to deliver messages.
+- Core: the background engine that runs all bridges and stores chats.
+- Local connector: the piece written for this app that stands in for the
+  chat-protocol server the bridges normally talk to.
+
+
+3. CORE DECISIONS
+-----------------
+- Use Beeper's bridges for every network, unchanged. Where a network has no
+  modern bridge, use the same protocol libraries Beeper uses. (Owner's
+  decision.)
+- Architecture: one "embedded bridge core" (owner picked this over running a
+  local chat server plus separate bridge processes):
+    - The core loads all six bridges' network code directly.
+    - The bridge framework talks to its server only through two narrow
+      interfaces. The app supplies its own implementation that stores rooms,
+      events, members, media and tags in a local database and pushes events
+      to the UI. This mirrors what Beeper's own on-device mode does.
+    - The core runs as a separate helper process inside the app bundle. The
+      UI talks to it over a local socket with JSON-RPC. Reason: a crash in
+      one network doesn't take down the UI.
+- Login flows are generic: the bridge framework describes every login as
+  steps (text input, cookies from a sign-in web page, or a QR code to show
+  and wait on). A few generic login screens cover all networks.
+- Official vs unofficial, as of 2026-12:
+    - Telegram and Slack: official APIs, no risk to the account.
+    - WhatsApp and Signal: linked-device protocols, low risk.
+    - Instagram and Discord: reverse-engineered, real risk of a ban.
+- Discord's modern bridge exists only on a pre-release branch (2026-12).
+  Fallback: the legacy Discord bridge with a small adapter.
+
+
+4. UI TO REPLICATE (Beeper-style)
+---------------------------------
+- Three columns: sidebar (Inbox, per-network and per-account filters, Low
+  priority, Archive), chat list, chat view.
+- Unified inbox sorted by most recent activity, a network badge on each
+  avatar, unread counts.
+- Per-chat actions: pin, archive, mark unread, low priority, mute, reminder.
+- Command bar to jump to any chat. Keyboard-first navigation.
+- Messages: replies, reactions, edits, deletes, media, files, link previews,
+  read receipts, typing indicators.
+- Search across all networks. System notifications with inline reply. Tray
+  item. Starts at login.
+
+
+5. BUILD ORDER
+--------------
+- Telegram first (official API, safe to debug against), then the UI shell,
+  then WhatsApp and Signal, then Slack, then Instagram and Discord, then the
+  Beeper-style organising features, then polish.
+
+
+6. KNOWN LIMITATIONS / OPEN ITEMS
+---------------------------------
+- Messages arrive only while the app runs (no server means no push).
+- WhatsApp needs the phone opened about every 14 days. Signal unlinks a
+  device after about 30 days of inactivity.
+- The bridges are under a copyleft network licence. Fine for personal use,
+  but publishing the app would require releasing it under the same licence.
+- The Signal bridge needs a native crypto library built from source, which
+  is the hardest build step.
+
+
+7. OS-SPECIFIC NOTES: macOS
+---------------------------
+- UI in SwiftUI. The core is a Go helper binary inside the .app bundle.
+- Sign with the Apple Development certificate and a fixed bundle ID, so
+  keychain access and notification permission survive rebuilds.
+- Build tools needed: Xcode, Go, Rust and cmake (Rust and cmake are for the
+  Signal crypto library).
