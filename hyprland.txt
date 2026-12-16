@@ -250,6 +250,31 @@ The owner tested this and confirmed it works.
   The rename popup must be a floating panel that can take keyboard focus
   without activating the app, the way launcher/spotlight-style popups do.
   Otherwise the popup can't receive typing.
+- Some apps draw their main window from a separate background helper process
+  (Steam was the example). Also manage a background process's windows when it
+  belongs to a normal app (e.g. its app ID extends the parent's), and show
+  them with the parent app's name and icon. Unrelated background apps stay
+  out. Confirmed working with Steam.
+- Fullscreen games that take over the display (League of Legends was the
+  example) draw above everything, and the OS keeps them in front: focusing
+  another window does nothing. Rules that fixed it (confirmed in a match):
+  - Detect it: the front app has a window drawn above the normal window
+    layers (at "display capture" level).
+  - To switch away, first HIDE the game app (it keeps running and keeps its
+    workspace), then focus the picked window. Focusing the game's window
+    again, or switching to its workspace, unhides it. Switching workspaces
+    away from it also hides it, because it can't be moved off-screen.
+  - Its window reports an unusual window type, so it was never managed and
+    was missing from the window switcher. Accept odd window types only when
+    the window covers a whole display, so tooltips and other small odd
+    windows stay out.
+  - Draw the switcher overlays above display-capture level, or they're
+    invisible over the game.
+  - Focus windows through the OS's most direct "bring to front" mechanism,
+    not a polite activation request that the OS may refuse.
+- Keep an optional debug log (off by default, switched on by a setting) that
+  records key events, switcher contents, what was focused and what ended up
+  in front. It found the fullscreen-game cause in one test.
 
 
 10. BUILD / DEV NOTES
@@ -306,4 +331,15 @@ Only for a macOS build. Other OSes skip this section.
   - Tray menu toggle "Hide Dock while running", on by default.
   - On other OSes, an equivalent would be hiding the taskbar or panel while
     the app runs. Only do that if the owner asks.
-
+- Helper-process windows: Steam's window belongs to "Steam Helper", a
+  background-only process whose bundle ID extends Steam's.
+- Fullscreen games:
+  - League's match window sits at the shielding window level (display
+    capture), and its window subrole is "unknown".
+  - Plain app activation and the Accessibility "frontmost" attribute are
+    ignored while it's in front. Bringing a window forward through the window
+    server as a user-generated request (the method AltTab and yabai use)
+    plus hiding the game is what works.
+  - Overlays use the shielding level + 1.
+  - Debug log: a "debugLog" boolean in the app's defaults; the log file goes
+    in the user's Logs folder.
