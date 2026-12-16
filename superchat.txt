@@ -1,12 +1,13 @@
 SUPERCHAT
 =========
 
-Status (2026-12-16): core running with all six networks; Telegram, WhatsApp
+Status (2026-12-17): core running with all six networks; Telegram, WhatsApp
 and Discord connected and syncing for the owner. Beeper-style chat list
 features, background mode and notifications built. Chat view has typing
 indicators, read receipts, retry/cancel for failed messages, sending
 images and files by paste or drag, an audio player and on-device
-transcription of audio messages.
+transcription of audio messages, and a contact panel (profile, network
+details, shared media, files and links).
 
 
 1. WHAT IT IS
@@ -15,7 +16,7 @@ transcription of audio messages.
   Discord, Telegram and Slack in one inbox.
 - Copies Beeper's look and behaviour as closely as possible (owner's
   request). Built for the owner's own use, and published as open source
-  (see section 18). Uses its own name, not Beeper's branding (icon: section 5).
+  (see section 19). Uses its own name, not Beeper's branding (icon: section 5).
 - Runs fully on the user's computer: no server of any kind, own or third
   party. Each network is reached directly from the computer.
 - Must use a native UI toolkit for the OS, not a web-view app.
@@ -91,6 +92,8 @@ transcription of audio messages.
   themselves), or while an input method is composing text.
 - CMD+F (Find Chat) focuses the search field.
 - CMD+SHIFT+N opens Add Account.
+- CMD+I (or the info button at the top right of a chat) opens and closes
+  the contact panel (section 16).
 - CMD+W closes the window; the app keeps running in the background.
   CMD+Q quits, after a confirmation (owner's request).
 - Right-click a chat in the list:
@@ -114,7 +117,8 @@ transcription of audio messages.
       italics and the accent colour.
     - Chat view: messages with day dividers, bubbles, replies, reactions,
       media, and a composer with reply support and attachments (section
-      12). Floating scroll-to-bottom button (section 11).
+      12). Floating scroll-to-bottom button (section 11). Optional contact
+      panel on the right (section 16).
 - App icon: for now the system's own Messages app icon, as a placeholder
   (owner's request) until Superchat has its own.
 - Add account sheet: network grid -> network setup form (only if needed)
@@ -426,7 +430,53 @@ transcription of audio messages.
       folder, so each note is transcribed once.
 
 
-16. NOTIFICATIONS
+16. CONTACT PANEL
+-----------------
+- Owner's request: "a contact view with the profile picture, details given
+  by the network, and a files, links and media tabs". Built 2026-12-16,
+  checked in the app on a Signal 1:1, a WhatsApp group and an Instagram 1:1.
+- A panel, 320 points wide, on the right of the chat. Toggled by the info
+  button or CMD+I; it stays open when switching chats (remembered across
+  launches).
+- Top: large profile picture (click opens it full size), name, network,
+  "Bot" for bots, member count for groups.
+- Details, each with a copy button, built from the identifiers the bridges
+  give for a contact:
+    - phone number ("tel:" identifiers, or a WhatsApp ID that is a phone
+      number);
+    - username ("instagram:", "telegram:", "signal:", "discord:" ...;
+      shown with "@" where the network uses it), falling back to a
+      username field in the bridge's own per-contact metadata (Signal and
+      Instagram keep it only there);
+    - email; Slack's time zone; internal IDs (Slack's) are hidden.
+    - "Your account" when the user has several accounts on that network.
+- Groups: the description, then members (first 8, "Show all" for the
+  rest), sorted by name with the user last. 1:1 chats hide the topic: the
+  bridges fill it with "... private chat with <number>".
+- On opening, saved info shows at once; for 1:1 chats the core then asks
+  the network for the person's current profile (15 s timeout) and the
+  panel updates.
+- Tabs (segmented control), newest first, 120 per page, more loaded on
+  scrolling to the end, reloaded when a new message arrives:
+    - Media: square grid of photos and videos, including shared reels and
+      posts. Videos show their first frame, a play mark and the length.
+      Click opens in the usual app.
+    - Files: files (system icon for the type, size, sender, date; click
+      opens, right-click shows in the file manager) and audio messages
+      with the full audio player and transcribe button.
+    - Links: every web link found in message text plus shared posts' links,
+      one row each with the site, the address, sender and date. Click opens
+      in the browser (only http and https), right-click copies.
+    - Empty tabs say "No photos or videos yet" / "No files yet" / "No
+      links yet".
+- Opening and closing: the panel slides in OVER the chat; only when the
+  slide ends does the chat narrow to make room, in one step. Closing widens
+  the chat first, then slides the panel away (see pitfalls).
+- Core API: "room.info" (with an optional refresh) and "room.shared" (kind
+  media, files or links, with a cursor of timestamp and row).
+
+
+17. NOTIFICATIONS
 -----------------
 - One system notification per new message, grouped per chat.
     - 1:1 chat: title = person, body = message.
@@ -443,7 +493,7 @@ transcription of audio messages.
 - Owner confirmed notifications appear (test notification, 2026-12-15).
 
 
-17. PITFALLS FOUND THE HARD WAY
+18. PITFALLS FOUND THE HARD WAY
 -------------------------------
 - Read receipts sent to a bridge must be flagged as ephemeral events.
   Without the flag the bridge treats them as normal events without a sender
@@ -492,6 +542,15 @@ transcription of audio messages.
   code when the content or container size changed, at most once per
   run-loop turn and at most 30 times a second. Use a scroll-to-edge command,
   not scroll-to-a-row (which makes the lazy list measure rows).
+- Bridges only keep a contact's phone numbers and usernames if the Matrix
+  side says it supports extra profile metadata; otherwise they throw them
+  away before saving. Phone numbers also need the bridge setting that
+  allows them in profiles. Contacts saved before enabling this get their
+  details on their next profile refresh.
+- Animating a side panel by resizing the chat next to it was jittery: every
+  frame re-wrapped all visible bubbles and re-triggered following the
+  bottom. Slide the panel over the chat instead and resize the chat once,
+  without animation.
 - Stored media files have no extension; anything handed to another app
   (opening, the platform player) needs the type from the MIME type.
 - Typing events and read receipts both go to the UI as pushed events; give
@@ -506,7 +565,7 @@ transcription of audio messages.
   source at the exact version the bridge pins.
 
 
-18. BUILD / DEV NOTES
+19. BUILD / DEV NOTES
 ---------------------
 - One build script builds the Signal crypto library (cached), whisper.cpp
   at a pinned release as static libraries (cached, about 30 s), the core,
@@ -543,7 +602,7 @@ transcription of audio messages.
   makes rarer. README warns that Instagram and Discord may ban accounts.
 
 
-19. KNOWN LIMITATIONS / OPEN ITEMS
+20. KNOWN LIMITATIONS / OPEN ITEMS
 ----------------------------------
 - Messages arrive only while the app runs (no server means no push).
 - WhatsApp needs the phone opened about every 14 days. Signal unlinks a
@@ -561,6 +620,10 @@ transcription of audio messages.
   messages yet); Discord voice notes are Ogg/Opus like WhatsApp's.
 - Files with no name and no known type (e.g. Telegram animated stickers)
   still open in a text editor; nothing can show them yet.
+- WhatsApp contacts known only by their privacy ID show no phone number
+  until WhatsApp links them to a number. Discord and Telegram details are
+  not refreshed on opening the panel (saved info only).
+- Contact panel not yet checked after the animation fix (built, not run).
 - Contacts whose network name is invisible (e.g. a single soft hyphen) show a
   blank name; could fall back to the phone number.
 - App icon is a placeholder (the system Messages icon). Doesn't start at
@@ -569,7 +632,7 @@ transcription of audio messages.
   owner (only the test notification).
 
 
-20. OS-SPECIFIC NOTES: macOS
+21. OS-SPECIFIC NOTES: macOS
 ----------------------------
 - UI in SwiftUI. The core is a Go helper binary inside the .app bundle.
 - Sign with the Apple Development certificate and a fixed bundle ID, so
@@ -632,6 +695,12 @@ transcription of audio messages.
   UTType(mimeType:); runnable types (UTType executable, script,
   shellScript, application, applicationBundle, unixExecutable, plus a list
   of extensions) go to activateFileViewerSelecting instead.
+- Contact panel: a ZStack overlay with a move-from-trailing-edge
+  transition, the chat padded on the trailing side once withAnimation's
+  completion fires. The system inspector modifier was tried first; it
+  animates the chat's width and jittered. Video tiles use
+  AVAssetImageGenerator on the extension-named hard link; file icons come
+  from NSWorkspace icon(for: UTType).
 - Image thumbnails: ImageIO's thumbnail-from-source with a 640-pixel max
   size, cached per path.
 - In zsh, "log" is a shell built-in; call the system log tool by its full
