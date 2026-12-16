@@ -4,8 +4,9 @@ SUPERCHAT
 Status (2026-12-16): core running with all six networks; Telegram, WhatsApp
 and Discord connected and syncing for the owner. Beeper-style chat list
 features, background mode and notifications built. Chat view has typing
-indicators, read receipts, retry/cancel for failed messages, and sending
-images and files by paste or drag.
+indicators, read receipts, retry/cancel for failed messages, sending
+images and files by paste or drag, an audio player and on-device
+transcription of audio messages.
 
 
 1. WHAT IT IS
@@ -14,7 +15,7 @@ images and files by paste or drag.
   Discord, Telegram and Slack in one inbox.
 - Copies Beeper's look and behaviour as closely as possible (owner's
   request). Built for the owner's own use, and published as open source
-  (see section 17). Uses its own name, not Beeper's branding (icon: section 5).
+  (see section 18). Uses its own name, not Beeper's branding (icon: section 5).
 - Runs fully on the user's computer: no server of any kind, own or third
   party. Each network is reached directly from the computer.
 - Must use a native UI toolkit for the OS, not a web-view app.
@@ -272,8 +273,16 @@ images and files by paste or drag.
       per update, not by searching the list for every reply.
     - Images in bubbles are shown from a downscaled copy (longest side 640
       pixels), made once and cached, not the full-size file.
-    - Let the scroll view itself keep the bottom (or the reading position)
-      in place when content size changes; see pitfalls.
+    - Following the bottom when content grows is done by the app, coalesced
+      and capped; see pitfalls.
+- Opening media (owner reported a photo opening in a text editor): stored
+  media files have no extension, so clicking a photo or file opens a hard
+  link (a copy if linking fails) in the cache folder named with the file's
+  real name, plus an extension from its MIME type when the name has none.
+  Files that would run code when opened (apps, programs, scripts,
+  installers: e.g. .sh, .py, .jar, .command, .app, .exe, .pkg) are only
+  shown in the file manager, never opened: a click must not run something
+  a contact sent.
 - Instagram reels and posts shared in a chat (owner's request: watch a reel
   without opening Instagram, as in Beeper):
     - Shown as the real video or picture at its own shape, at most 280 x 420
@@ -357,7 +366,67 @@ images and files by paste or drag.
   for the user.
 
 
-15. NOTIFICATIONS
+15. AUDIO MESSAGES: PLAYER AND TRANSCRIPTION
+--------------------------------------------
+- Owner's request: audio from every network plays in the chat (it didn't
+  before, because WhatsApp, Telegram and Discord voice notes are Ogg/Opus).
+- Player in the bubble, 220 points wide (confirmed working 2026-12-16):
+    - Round play/pause button.
+    - Progress bar: click or drag to jump; dragging shows the position and
+      jumps on release. Jumping while paused stays paused.
+    - Time: the length before playing, the elapsed time while loaded.
+    - Speed button cycling 1x -> 1.5x -> 2x on click (owner's request).
+      Voices keep their normal pitch. The speed is global and remembered
+      between launches.
+    - One audio at a time across the app. It keeps playing while its row
+      scrolls away; it stops when the chat changes or closes. At the end it
+      goes back to the start, ready to play again.
+    - File names some networks put in the text ("Voice message.ogg",
+      "audioclip-....mp4") are hidden: text ending in a 2-4 character
+      extension, with no line break, under an audio message.
+- Ogg/Opus: the platform player can decode Opus but can't read the Ogg
+  container. So, the first time a note is played or transcribed:
+    1. Read the Ogg pages of the first logical stream and join segments into
+       packets (a segment shorter than 255 bytes ends a packet).
+    2. Packet 1 is the Opus header (channels, pre-skip); packet 2 is tags;
+       the rest is audio.
+    3. Split every audio packet into one-frame packets (the frame-count code
+       in the first byte: 0 = one frame, 1 = two equal, 2 = two with the
+       first's size given, 3 = N frames, CBR or VBR, maybe padded). Rebuild
+       each as the same first byte with the code set to "one frame" plus
+       that frame's bytes. Lossless. Needed because the platform decoder
+       only accepts one frame per packet (60 ms packets of 3 x 20 ms
+       failed).
+    4. Decode at 48 kHz, drop the first "pre-skip" samples (encoder
+       warm-up), encode as AAC at 64 kbit/s per channel and cache it by
+       file name. About 50 ms per note; all 68 of the owner's notes worked,
+       with lengths matching the Ogg file exactly.
+  Other audio (AAC/M4A from Signal and Slack, MP4 from Instagram) plays
+  directly once the player is told the MIME type.
+- Transcription (owner's request; picked Whisper over the platform's own
+  recognizer because Whisper detects the language itself, so no language
+  selector is needed):
+    - "Transcribe" under each player. The result replaces the button:
+      selectable text, and the detected language underneath ("Spanish").
+      Empty result: "No speech found." Errors show under the button.
+    - Runs fully on the computer with whisper.cpp (pinned release, GPU
+      enabled), model large-v3-turbo quantised to 5 bits (574 MB). Spanish
+      notes came out accurate, 1-3 s each once loaded.
+    - The model downloads once, from Hugging Face, only after a
+      confirmation dialog that names the size and says audio never leaves
+      the computer. Progress shows on the note(s) waiting for it. The file
+      is checked against its published SHA-256 before use and kept in the
+      app-data folder.
+    - Input: the audio decoded to 16 kHz mono floats (Ogg notes go through
+      the converted copy). Settings: language "auto", no translation, no
+      timestamps, non-speech tokens suppressed, threads = cores - 2 (max 8).
+    - The model stays loaded (about 1 GB) while in use and is freed after
+      2 idle minutes.
+    - Transcripts are saved by media file in a JSON file in the app-data
+      folder, so each note is transcribed once.
+
+
+16. NOTIFICATIONS
 -----------------
 - One system notification per new message, grouped per chat.
     - 1:1 chat: title = person, body = message.
@@ -374,7 +443,7 @@ images and files by paste or drag.
 - Owner confirmed notifications appear (test notification, 2026-12-15).
 
 
-16. PITFALLS FOUND THE HARD WAY
+17. PITFALLS FOUND THE HARD WAY
 -------------------------------
 - Read receipts sent to a bridge must be flagged as ephemeral events.
   Without the flag the bridge treats them as normal events without a sender
@@ -408,13 +477,23 @@ images and files by paste or drag.
   smaller size over custom ones).
 - A history fetch that times out isn't retried for about an hour by the
   bridges; anything showing progress must not treat that chat as stuck.
-- Keeping a chat pinned to the bottom by jumping there from app code every
-  time the content size changed fought with the scroll view's own layout of
-  a lazily built list: each jump made it measure new rows, which changed
-  the size again. It looped forever at full CPU and froze the app (and
-  slowed the whole computer). Rule: use the scroll view's own "anchor to the
-  bottom on size changes" setting while following (anchor to the top while
-  scrolled up) and only jump from code for the user's own actions.
+- Following the bottom of a chat, two failures in a row:
+    1. Jumping to the bottom from app code on every content-size change,
+       while the scroll view was ALSO anchored to the bottom for size
+       changes, looped forever at full CPU and froze the app (and slowed the
+       whole computer): the two fought over the position, and each jump made
+       the lazily built list measure new rows, changing the size again.
+    2. Relying only on the scroll view's own "keep the bottom on size
+       changes" anchor: it ignores a row that grows in place (a transcript
+       appearing, an image loading), so the chat stopped being at the
+       bottom.
+  Rule that works: anchor growth to the TOP (keeps the reading position
+  when scrolled up), and while following, jump to the bottom edge from app
+  code when the content or container size changed, at most once per
+  run-loop turn and at most 30 times a second. Use a scroll-to-edge command,
+  not scroll-to-a-row (which makes the lazy list measure rows).
+- Stored media files have no extension; anything handed to another app
+  (opening, the platform player) needs the type from the MIME type.
 - Typing events and read receipts both go to the UI as pushed events; give
   each its own payload key rather than reusing a generic "data" key that
   another event type already uses with a different shape.
@@ -427,9 +506,10 @@ images and files by paste or drag.
   source at the exact version the bridge pins.
 
 
-17. BUILD / DEV NOTES
+18. BUILD / DEV NOTES
 ---------------------
-- One build script builds the Signal crypto library (cached), the core,
+- One build script builds the Signal crypto library (cached), whisper.cpp
+  at a pinned release as static libraries (cached, about 30 s), the core,
   a command-line test client, and the UI, then assembles and signs the app
   bundle.
 - Command-line test client: list networks, log in (prints QR codes), list
@@ -445,7 +525,8 @@ images and files by paste or drag.
       crypto library are AGPL-3.0 (the owner's usual PolyForm Noncommercial
       licence adds a no-commercial-use restriction the AGPL forbids, so it
       can't be used). Other libraries are MPL-2.0, GPL-3.0, MIT or BSD, all
-      compatible. README credits Simple Icons (CC0) for the logos.
+      compatible (whisper.cpp and the Whisper model weights are MIT). README
+      credits Simple Icons (CC0) for the logos.
     - Never in the repo: user data (accounts, chats, cookies, network
       setup values, logs all live in the app-data folder), build output, the
       vendored native libraries. The ignore list also covers databases,
@@ -462,7 +543,7 @@ images and files by paste or drag.
   makes rarer. README warns that Instagram and Discord may ban accounts.
 
 
-18. KNOWN LIMITATIONS / OPEN ITEMS
+19. KNOWN LIMITATIONS / OPEN ITEMS
 ----------------------------------
 - Messages arrive only while the app runs (no server means no push).
 - WhatsApp needs the phone opened about every 14 days. Signal unlinks a
@@ -475,7 +556,11 @@ images and files by paste or drag.
   against Beeper's design.
 - Untested with real activity (2026-12-16): typing in either direction,
   group "read by" avatars, and staying at the bottom while the other person
-  types or sends.
+  types or sends (growth in place was tested and works).
+- Audio from Signal, Slack and Discord not tested in the player (no such
+  messages yet); Discord voice notes are Ogg/Opus like WhatsApp's.
+- Files with no name and no known type (e.g. Telegram animated stickers)
+  still open in a text editor; nothing can show them yet.
 - Contacts whose network name is invisible (e.g. a single soft hyphen) show a
   blank name; could fall back to the phone number.
 - App icon is a placeholder (the system Messages icon). Doesn't start at
@@ -484,7 +569,7 @@ images and files by paste or drag.
   owner (only the test notification).
 
 
-19. OS-SPECIFIC NOTES: macOS
+20. OS-SPECIFIC NOTES: macOS
 ----------------------------
 - UI in SwiftUI. The core is a Go helper binary inside the .app bundle.
 - Sign with the Apple Development certificate and a fixed bundle ID, so
@@ -524,12 +609,29 @@ images and files by paste or drag.
   file or image (file URLs first, else PNG, JPEG or TIFF converted to PNG)
   and passes it on otherwise. Retargeting the Paste menu item is still
   needed for Edit > Paste clicked with the mouse.
-- Scrolling: SwiftUI defaultScrollAnchor with separate roles: bottom for
-  initial offset and alignment; for size changes, bottom while following
-  and top while scrolled up. onScrollGeometryChange tells the user's
-  scrolling (offset changed, sizes unchanged) apart from growth (content
-  or container size changed). Calling ScrollViewProxy.scrollTo from that
-  callback on every size change caused the freeze in the pitfalls.
+- Scrolling: SwiftUI defaultScrollAnchor bottom for initial offset and
+  alignment, TOP for size changes. onScrollGeometryChange tells the user's
+  scrolling (offset changed, sizes unchanged) apart from growth (content or
+  container size changed). While following, growth calls
+  ScrollPosition.scrollTo(edge: .bottom) on the next main-queue turn
+  (coalesced, max 30/s). Anchoring size changes to the bottom ignored rows
+  growing in place, and ScrollViewProxy.scrollTo on every size change
+  together with that anchor caused the freeze in the pitfalls.
+- Audio: AVPlayer with the item's audioTimePitchAlgorithm set to
+  timeDomain (speech keeps its pitch at 1.5x and 2x) and defaultRate for
+  the speed. Ogg/Opus is decoded with AVAudioConverter from a
+  kAudioFormatOpus description (framesPerPacket 960, each packet's frame
+  count given in its packet description) and written as AAC with
+  AVAudioFile. Transcription input comes from AVAssetReader with 16 kHz
+  mono float PCM output settings.
+- whisper.cpp is linked into the Swift package as a system-library target
+  (module map plus a shim header pointing at the built headers), with
+  Metal embedded (GGML_METAL_EMBED_LIBRARY) and the Accelerate, Metal and
+  MetalKit frameworks plus libc++. Its log callback is silenced.
+- Opening media: NSWorkspace with a hard link named with the extension from
+  UTType(mimeType:); runnable types (UTType executable, script,
+  shellScript, application, applicationBundle, unixExecutable, plus a list
+  of extensions) go to activateFileViewerSelecting instead.
 - Image thumbnails: ImageIO's thumbnail-from-source with a 640-pixel max
   size, cached per path.
 - In zsh, "log" is a shell built-in; call the system log tool by its full
