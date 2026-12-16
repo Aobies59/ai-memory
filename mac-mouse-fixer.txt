@@ -14,6 +14,8 @@ Rebuild it only on macOS (or on another OS that has the same two problems).
   windows). It makes a regular mouse behave like on Windows:
     - Reverses the mouse wheel scroll direction, without touching the
       trackpad (macOS has one shared "natural scrolling" setting for both).
+    - Smooth scrolling: each wheel notch glides instead of jumping, and
+      every notch scrolls the same distance (no scroll acceleration).
     - The mouse side buttons go back / forward, like on Windows.
 - Starts automatically when the user logs in.
 - Needs the OS permission to watch and modify global input events
@@ -49,6 +51,22 @@ Rebuild it only on macOS (or on another OS that has the same two problems).
       -> wheel mouse (smooth/free-spin mice).
     - Continuous scroll with a gesture or momentum phase -> trackpad (left
       alone). A touch-surface mouse is treated like a trackpad.
+- Smooth scrolling (only for notched, line-based wheel events; mice that
+  already send smooth continuous scroll are only reversed, not smoothed):
+    - Swallow the original event. Keep ONLY its direction per axis (+1 / -1),
+      never its amount: the amount includes the OS's scroll acceleration.
+    - Add a fixed 80 px per notch (in the reversed direction if reversal is
+      on) to a per-axis "remaining distance".
+    - A frame timer at 120 per second posts pixel-based scroll events, each
+      covering 15% of what is left (ease-out, about 200 ms per glide). Below
+      1 px left, post the rest and stop the timer.
+    - Only whole pixels can be posted: keep the sub-pixel leftover and add it
+      to the next frame.
+    - Scrolling in the opposite direction drops the rest of the old glide.
+    - Any trackpad scroll stops a running glide.
+    - Posted events carry the original modifier keys (so shift+scroll still
+      scrolls sideways) and a marker value, so the app's own event filter
+      recognises and passes them through instead of processing them again.
 - BACK press -> "navigate back"; FORWARD press -> "navigate forward". Acts on
   press, nothing on release.
 - Navigation is done by faking the OS "two-finger swipe back/forward"
@@ -66,6 +84,7 @@ Rebuild it only on macOS (or on another OS that has the same two problems).
   missing.
 - Menu:
     - "Reverse Mouse Scrolling" (checkmark toggle, default ON).
+    - "Smooth Mouse Scrolling" (checkmark toggle, default ON).
     - "Side Buttons Go Back / Forward" (checkmark toggle, default ON).
     - "Launch at Login" (checkmark toggle).
     - "Grant Accessibility Permission..." (only while permission missing):
@@ -85,16 +104,29 @@ Rebuild it only on macOS (or on another OS that has the same two problems).
   immediately.
 
 
-7. PITFALLS FOUND THE HARD WAY
+7. SMOOTH SCROLLING DECISIONS (owner feedback)
+----------------------------------------------
+- Added because plain notch-by-notch scrolling felt choppy.
+- First version used the OS's accelerated scroll amount: the owner rejected
+  it as too "dynamic" / trackpad-like (faster spinning jumped further).
+  Now every notch is the same fixed distance, like on Windows. Spinning
+  faster only stacks more notches into the same glide.
+- 40 px per notch was too short; 80 px confirmed right (roughly one notch on
+  Windows). The ~200 ms ease-out glide was confirmed to feel good.
+
+
+8. PITFALLS FOUND THE HARD WAY
 ------------------------------
 - The input permission is tied to the app's code signature. Signing with a
-  throw-away (ad-hoc) signature means the permission is lost on every rebuild;
-  sign with a stable developer identity.
+  throw-away signature means the permission is lost on every rebuild; sign
+  with a stable developer identity.
+- An app that posts synthetic scroll events and also filters scroll events
+  sees its own events again: mark them and let them through.
 - Launch-at-login registration needs a proper installed app bundle (put it in
   the system applications folder), not a loose executable.
 
 
-8. BUILD / DEV NOTES
+9. BUILD / DEV NOTES
 --------------------
 - Built from the command line with a build script (no IDE project): compile,
   assemble the app bundle, sign, optionally install to the applications
@@ -102,11 +134,12 @@ Rebuild it only on macOS (or on another OS that has the same two problems).
 - Universal binary (both ARM and Intel).
 
 
-9. KNOWN LIMITATIONS / OPEN ITEMS
----------------------------------
+10. KNOWN LIMITATIONS / OPEN ITEMS
+----------------------------------
 - No known bugs. Owner tested and confirmed on 2026-12-15 that everything
   works: wheel scroll reversed, trackpad left alone, side buttons go
   back/forward (swipe direction mapping as described above is correct).
+  Smooth scrolling (fixed 80 px per notch) confirmed on 2026-12-16.
 - The faked swipe gesture uses undocumented event fields; it may break in a
   future OS update. Fallback idea: send the app's back/forward keyboard
   shortcut, or pass the raw buttons to apps known to handle them.
