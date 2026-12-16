@@ -1,9 +1,11 @@
 SUPERCHAT
 =========
 
-Status (2026-12-15): core running with all six networks; Telegram, WhatsApp
+Status (2026-12-16): core running with all six networks; Telegram, WhatsApp
 and Discord connected and syncing for the owner. Beeper-style chat list
-features, background mode and notifications built. Chat view still basic.
+features, background mode and notifications built. Chat view has typing
+indicators, read receipts, retry/cancel for failed messages, and sending
+images and files by paste or drag.
 
 
 1. WHAT IT IS
@@ -12,7 +14,7 @@ features, background mode and notifications built. Chat view still basic.
   Discord, Telegram and Slack in one inbox.
 - Copies Beeper's look and behaviour as closely as possible (owner's
   request). Built for the owner's own use, and published as open source
-  (see section 14). Uses its own name and icon, not Beeper's branding.
+  (see section 17). Uses its own name, not Beeper's branding (icon: section 5).
 - Runs fully on the user's computer: no server of any kind, own or third
   party. Each network is reached directly from the computer.
 - Must use a native UI toolkit for the OS, not a web-view app.
@@ -106,10 +108,14 @@ features, background mode and notifications built. Chat view still basic.
     - Chat list: search field on top, then chats. Pinned chats first, then
       by latest activity. Each row: avatar with a network badge, name, muted
       bell, time, preview ("You: ..." for own messages, "Sender: ..." in
-      groups), pin icon, unread count or unread dot.
+      groups), pin icon, unread count or unread dot. While someone is
+      typing, the preview is replaced by the typing text (section 13), in
+      italics and the accent colour.
     - Chat view: messages with day dividers, bubbles, replies, reactions,
-      media, and a composer with reply support. Floating scroll-to-bottom
-      button (section 11).
+      media, and a composer with reply support and attachments (section
+      12). Floating scroll-to-bottom button (section 11).
+- App icon: for now the system's own Messages app icon, as a placeholder
+  (owner's request) until Superchat has its own.
 - Add account sheet: network grid -> network setup form (only if needed)
   -> choice of sign-in method -> login steps -> done.
 - Network icons (sidebar, avatar badges, add-account grid, accounts list):
@@ -239,12 +245,35 @@ features, background mode and notifications built. Chat view still basic.
 
 11. CHAT VIEW: SCROLLING AND MEDIA
 ----------------------------------
+- Opening a chat shows the newest message at the bottom.
+- "Following" (owner's request, confirmed working 2026-12-16): the chat
+  stays scrolled all the way down whenever anything grows at the bottom (a
+  new message, the typing dots, an image loading, the composer growing),
+  unless the user has scrolled up themselves.
+    - Only the user's own scrolling changes it: scrolling up (moving away
+      from the bottom while content size is unchanged) stops following;
+      scrolling back to within 80 points of the bottom resumes it.
+    - While not following, growth keeps what the user is reading in place.
+    - Sending a message always resumes following and jumps to the bottom.
+    - Switching chats resumes following.
 - Scroll-to-bottom button: round, frosted, bottom-right corner of the chat,
   appears when scrolled more than 400 points up from the newest message;
-  clicking it animates to the newest message.
-- New messages scroll into view on their own only if already within 80
-  points of the bottom, or if they're your own. Otherwise the view stays put
-  and the button shows a count of new messages, reset on reaching the bottom.
+  clicking it animates to the newest message and resumes following.
+- Messages that arrive while not following add to a count on the button,
+  reset on reaching the bottom.
+- Smoothness rules (owner reported stutter, then a freeze; both fixed):
+    - Never keep the exact scroll offset in UI state: it changes every frame
+      and rebuilds the whole message list every frame. Keep only the flags
+      that matter (button shown, following) and write them only when they
+      flip.
+    - Each message is one list item (its day divider and "read by" row
+      inside it), so a lazily built list only lays out what's on screen.
+    - Look up replied-to messages through an id -> message map built once
+      per update, not by searching the list for every reply.
+    - Images in bubbles are shown from a downscaled copy (longest side 640
+      pixels), made once and cached, not the full-size file.
+    - Let the scroll view itself keep the bottom (or the reading position)
+      in place when content size changes; see pitfalls.
 - Instagram reels and posts shared in a chat (owner's request: watch a reel
   without opening Instagram, as in Beeper):
     - Shown as the real video or picture at its own shape, at most 280 x 420
@@ -266,7 +295,69 @@ features, background mode and notifications built. Chat view still basic.
       don't show "edited".
 
 
-12. NOTIFICATIONS
+12. SENDING IMAGES AND FILES
+----------------------------
+- Two ways (owner confirmed both work, 2026-12-16):
+    - Paste (CMD+V or Edit > Paste) in a chat: a copied file, or a copied
+      image (e.g. a screenshot). Plain text pastes into the composer as
+      usual.
+    - Drag files onto the chat.
+- Attachments wait in a strip of 64-point thumbnails above the composer,
+  each with a remove button. Send is enabled with text or attachments.
+- On send, each file goes as its own message; the composer text becomes
+  the first file's caption. Type comes from the file: image (with its
+  width and height), video, audio, or plain file. A pending reply applies.
+- Pasted images are written to a temporary file in the app's cache folder
+  (named "image.png" / "image.jpg" when sent) and deleted after sending or
+  when leaving the chat; the user's own files are never touched.
+- Core side: a "send file" call takes a local path, name, optional caption
+  and reply, imports the file into the media store and sends it through the
+  bridge like any other own message.
+
+
+13. TYPING INDICATORS AND READ RECEIPTS
+---------------------------------------
+- Only where the network provides them (as of 2026-12): Telegram, WhatsApp,
+  Signal and Instagram give both; Discord only typing; Slack neither. Read
+  receipts confirmed on Telegram by the owner.
+- Others typing: shown as animated dots at the bottom of the open chat and
+  in the chat list preview. Text: "typing..." in 1:1 chats; "X is
+  typing...", "X and Y are typing...", "Several people are typing..." in
+  groups. Each entry expires after the timeout the network gives (clamped
+  to 3-30 s, default 6 s) or when that person's message arrives.
+- Own typing: sent to the network while composing, at most once every 4 s;
+  a stop is sent after 6 s without typing, when the text is cleared, when
+  the message is sent and when leaving the chat.
+- Read receipts: the core keeps the latest receipt per person per chat and
+  pushes changes to the UI.
+    - Own sent messages show one check when sent and two overlapping checks
+      once anyone else has read up to or past them.
+    - In groups, small avatars (14 points, up to 8) of the people whose
+      latest read position is that message appear under it.
+- Receipts and typing travel between core and bridges as ephemeral events
+  (see pitfalls).
+
+
+14. FAILED MESSAGES AND ACCOUNT PROBLEMS
+---------------------------------------
+- A message that failed to send shows a red mark; hovering shows the
+  network's error.
+- Right-click a failed own message: "Retry Sending" (resends the same
+  content through the bridge) or "Cancel Message" (removes it from the
+  chat). Owner's request.
+- When the chat's account can't send (disconnected, bad credentials, or the
+  network wants something from the user), a banner above the composer
+  shows the network's own reason, wrapped to at most 3 lines. Connecting
+  and syncing don't count as problems.
+- Example found 2026-12-16: Discord refused every message until the user
+  accepted Discord's updated terms; the bridge reports this as bad
+  credentials with a "requires agreements" error. Accepting them in the
+  official app (after fully quitting and reopening it) or on the website
+  cleared it live, without logging in again. The app never accepts terms
+  for the user.
+
+
+15. NOTIFICATIONS
 -----------------
 - One system notification per new message, grouped per chat.
     - 1:1 chat: title = person, body = message.
@@ -283,7 +374,7 @@ features, background mode and notifications built. Chat view still basic.
 - Owner confirmed notifications appear (test notification, 2026-12-15).
 
 
-13. PITFALLS FOUND THE HARD WAY
+16. PITFALLS FOUND THE HARD WAY
 -------------------------------
 - Read receipts sent to a bridge must be flagged as ephemeral events.
   Without the flag the bridge treats them as normal events without a sender
@@ -317,13 +408,26 @@ features, background mode and notifications built. Chat view still basic.
   smaller size over custom ones).
 - A history fetch that times out isn't retried for about an hour by the
   bridges; anything showing progress must not treat that chat as stuck.
+- Keeping a chat pinned to the bottom by jumping there from app code every
+  time the content size changed fought with the scroll view's own layout of
+  a lazily built list: each jump made it measure new rows, which changed
+  the size again. It looped forever at full CPU and froze the app (and
+  slowed the whole computer). Rule: use the scroll view's own "anchor to the
+  bottom on size changes" setting while following (anchor to the top while
+  scrolled up) and only jump from code for the user's own actions.
+- Typing events and read receipts both go to the UI as pushed events; give
+  each its own payload key rather than reusing a generic "data" key that
+  another event type already uses with a different shape.
+- A failed send whose cause is account-wide (Discord's terms) looks like a
+  per-message error; surface the account's state in the chat so the user
+  knows retrying won't help yet.
 - The Discord, Slack and HTTP-client libraries need Beeper's forks
   (replacement directives copied from the bridges' own build files).
 - The Signal bridge links a native crypto library that must be built from
   source at the exact version the bridge pins.
 
 
-14. BUILD / DEV NOTES
+17. BUILD / DEV NOTES
 ---------------------
 - One build script builds the Signal crypto library (cached), the core,
   a command-line test client, and the UI, then assembles and signs the app
@@ -358,7 +462,7 @@ features, background mode and notifications built. Chat view still basic.
   makes rarer. README warns that Instagram and Discord may ban accounts.
 
 
-15. KNOWN LIMITATIONS / OPEN ITEMS
+18. KNOWN LIMITATIONS / OPEN ITEMS
 ----------------------------------
 - Messages arrive only while the app runs (no server means no push).
 - WhatsApp needs the phone opened about every 14 days. Signal unlinks a
@@ -367,16 +471,20 @@ features, background mode and notifications built. Chat view still basic.
   is published under it too.
 - Pins, archives and low priority set on the phone don't sync into the app
   (tag allow-list empty, see pitfalls).
-- Chat view is basic: no typing indicators, link previews or message search
-  yet; not yet compared against Beeper's design.
+- Chat view: no link previews or message search yet; not yet compared
+  against Beeper's design.
+- Untested with real activity (2026-12-16): typing in either direction,
+  group "read by" avatars, and staying at the bottom while the other person
+  types or sends.
 - Contacts whose network name is invisible (e.g. a single soft hyphen) show a
   blank name; could fall back to the phone number.
-- No app icon yet (dialogs show a blank one). Doesn't start at login yet.
+- App icon is a placeholder (the system Messages icon). Doesn't start at
+  login yet.
 - A notification from a real incoming message not yet confirmed by the
   owner (only the test notification).
 
 
-16. OS-SPECIFIC NOTES: macOS
+19. OS-SPECIFIC NOTES: macOS
 ----------------------------
 - UI in SwiftUI. The core is a Go helper binary inside the .app bundle.
 - Sign with the Apple Development certificate and a fixed bundle ID, so
@@ -408,5 +516,21 @@ features, background mode and notifications built. Chat view still basic.
   AVPlayerView"), leaving the core running on its own. Stored media files
   have no extension, so pass the MIME type to the asset
   (AVURLAssetOverrideMIMETypeKey).
+- App icon: copied from the system Messages app's icon at build time
+  (placeholder). On other OSes pick any placeholder until a real icon exists.
+- Paste: CMD+V goes straight to the focused text field's field editor and
+  never reaches a retargeted Edit > Paste menu item, so a local key-down
+  event monitor catches CMD+V in a chat, takes it if the pasteboard holds a
+  file or image (file URLs first, else PNG, JPEG or TIFF converted to PNG)
+  and passes it on otherwise. Retargeting the Paste menu item is still
+  needed for Edit > Paste clicked with the mouse.
+- Scrolling: SwiftUI defaultScrollAnchor with separate roles: bottom for
+  initial offset and alignment; for size changes, bottom while following
+  and top while scrolled up. onScrollGeometryChange tells the user's
+  scrolling (offset changed, sizes unchanged) apart from growth (content
+  or container size changed). Calling ScrollViewProxy.scrollTo from that
+  callback on every size change caused the freeze in the pitfalls.
+- Image thumbnails: ImageIO's thumbnail-from-source with a 640-pixel max
+  size, cached per path.
 - In zsh, "log" is a shell built-in; call the system log tool by its full
   path when reading the unified log.
