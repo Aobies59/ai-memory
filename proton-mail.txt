@@ -183,11 +183,15 @@ PROTON MAIL CLIENT
 7. CONTROLS
 -----------
 - CMD = the platform's main shortcut modifier.
-- CMD+N new message, CMD+R reply, CMD+SHIFT+R reply all, CMD+SHIFT+F
-  forward, CMD+SHIFT+U toggle read, CMD+SHIFT+L star, CMD+CTRL+A archive,
-  CMD+Backspace trash, CMD+SHIFT+J spam, CMD+SHIFT+I inbox, CMD+OPT+R
-  refresh, CMD+1..9 jump to system folders, CMD+Return send, CMD+S save
-  draft, CMD+SHIFT+K contacts.
+- CMD+N new message, CMD+R check for new mail, CMD+OPT+R reply,
+  CMD+SHIFT+R reply all, CMD+SHIFT+F forward, CMD+SHIFT+U toggle read,
+  CMD+SHIFT+L star, CMD+CTRL+A archive, CMD+Backspace trash, CMD+SHIFT+J
+  spam, CMD+SHIFT+I inbox, CMD+1..9 jump to system folders, CMD+Return
+  send, CMD+S save draft, CMD+SHIFT+K contacts.
+- The owner chose CMD+R for "check for new mail" (it used to be reply).
+  Check for new mail pulls new events first, so new mail also notifies,
+  then reloads counts, folders and the current list. The toolbar button
+  and the menu bar item do the same.
 - Trash in Trash, Spam or Drafts means permanent delete, after a
   confirmation.
 - Single keys in the main window (Gmail style), no modifiers:
@@ -225,6 +229,10 @@ PROTON MAIL CLIENT
   decrypted, re-encrypted). This avoids depending on the server copying
   them.
 - Closing the composer with unsaved changes saves a draft.
+- Files dropped anywhere on the composer, including over the message text,
+  become attachments. The rich-text editor is an embedded web page that
+  swallows drops, so it must hand file drops to the composer itself; text
+  drags still go into the editor.
 - Sending: save the draft, upload new attachments, look up each recipient's
   keys (internal = RecipientType 1 with an encrypt-capable key; otherwise
   clear), build packages, POST send.
