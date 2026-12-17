@@ -9,7 +9,9 @@ images and files by paste or drag, an audio player and on-device
 transcription of audio messages, and a contact panel (profile, network
 details, shared media, files and links). Made faster and smoother
 (owner confirmed), screen recordings send, and notifications show the app
-icon.
+icon. Links in messages are clickable, the window grows with the sidebar,
+and own messages can be edited and deleted where the network allows it
+(all owner-confirmed 2026-12-17).
 
 
 1. WHAT IT IS
@@ -88,11 +90,16 @@ icon.
 - Esc steps back one level, in this order:
     1. search has text -> clear the search;
     2. replying to a message -> cancel the reply;
-    3. a chat is open -> close it, back to the "Select a chat" screen
+    3. editing a message -> cancel the edit;
+    4. a chat is open -> close it, back to the "Select a chat" screen
        (owner's request).
   Does nothing while a dialog or sheet is open (they handle Esc
   themselves), or while an input method is composing text.
 - CMD+F (Find Chat) focuses the search field.
+- UP ARROW in an empty composer edits your last message that can still be
+  edited (section 14).
+- The sidebar button (and CTRL+CMD+S) shows and hides the sidebar by
+  resizing the window (section 5).
 - CMD+SHIFT+N opens Add Account.
 - CMD+I (or the info button at the top right of a chat) opens and closes
   the contact panel (section 16).
@@ -121,6 +128,13 @@ icon.
       media, and a composer with reply support and attachments (section
       12). Floating scroll-to-bottom button (section 11). Optional contact
       panel on the right (section 16).
+- Showing or hiding the sidebar (owner's request, 2026-12-17: "just make
+  the window wider instead of trying to cram everything in"): showing it
+  widens the window to the left by the sidebar's width (as far as the
+  screen allows), hiding it shrinks the window by the same amount. The
+  chat list and chat keep their size and place; the switch is instant, no
+  slide. Full screen or maximised: the sidebar just shows and hides.
+  The chat's info button stays at the window's right edge.
 - App icon: for now the system's own Messages app icon, as a placeholder
   (owner's request) until Superchat has its own.
 - Add account sheet: network grid -> network setup form (only if needed)
@@ -252,6 +266,14 @@ icon.
 
 11. CHAT VIEW: SCROLLING AND MEDIA
 ----------------------------------
+- Links in message text (owner's request, confirmed 2026-12-17): web
+  addresses (also without "https://", e.g. "www.example.com") and email
+  addresses are underlined; accent colour in others' bubbles, white in
+  your own. Click opens web links in the browser and email addresses in
+  the mail app; no other kind of link is ever opened from a message. Text
+  stays selectable. Each text is scanned once and the result cached.
+- Each message shows its time (and "edited", and the sent/read marks on
+  own messages) at the bottom of its bubble.
 - Opening a chat shows the newest message at the bottom.
 - "Following" (owner's request, confirmed working 2026-12-16): the chat
   stays scrolled all the way down whenever anything grows at the bottom (a
@@ -398,6 +420,31 @@ icon.
   network wants something from the user), a banner above the composer
   shows the network's own reason, wrapped to at most 3 lines. Connecting
   and syncing don't count as problems.
+- Editing and deleting own messages (owner's request, confirmed
+  2026-12-17):
+    - Right-click an own message: "Edit" and "Delete for Everyone..."
+      (asks first, naming the network). UP ARROW in an empty composer
+      edits the last editable message.
+    - Edit puts the text in the composer under an "Editing message" bar;
+      Return saves (unchanged text just closes it), Esc or the cross
+      cancels. Editing and replying exclude each other.
+    - Offered only when the network allows it, read from the per-chat
+      features the bridge publishes: edit support, edit time limit, maximum
+      number of edits, delete support, delete time limit. The core works
+      out for each sent own message whether it can be edited or deleted
+      and until when; the app hides the action once the deadline passes.
+      Only plain text messages are editable (not captions or media).
+    - Limits seen 2026-12-17: WhatsApp edit 15 min / delete 2 days; Signal
+      edit 1 day, 10 edits / delete 1 day (some chats no limit); Instagram
+      edit 15 min, 5 edits / delete any time; Telegram both (edit 2 days in
+      some chats); Discord both, no limit; Slack publishes no features, so
+      nothing is offered there.
+    - Shown at once (stored locally as pending / deleted). If the network
+      refuses: a refused delete brings the message back; a refused edit is
+      ignored; either shows "Couldn't edit/delete: <reason>" in red under
+      the message until the next successful edit.
+    - Core API: "message.edit" (room, event, text), "message.delete" (room,
+      event).
 - Example found 2026-12-16: Discord refused every message until the user
   accepted Discord's updated terms; the bridge reports this as bad
   credentials with a "requires agreements" error. Accepting them in the
@@ -533,6 +580,16 @@ icon.
 
 18. PITFALLS FOUND THE HARD WAY
 -------------------------------
+- Animating the sidebar squeezed the chat: every frame re-wrapped every
+  visible message and re-scrolled the list, so it stuttered. Holding the
+  chat's width during the slide made it worse (owner: "so laggy now").
+  Growing and shrinking the window by the sidebar's width, with no slide,
+  is what worked.
+- The Matrix library's edit helper already adds the "* " plain-text
+  fallback prefix to an edit; adding it yourself doubles it.
+- Optimistic deletes mark the message deleted at once; if the network then
+  refuses, the delete's failure must undo that, or the chat shows a
+  message as deleted that still exists for everyone else.
 - Read receipts sent to a bridge must be flagged as ephemeral events.
   Without the flag the bridge treats them as normal events without a sender
   and crashes handling them, so read status never reached any network.
@@ -787,3 +844,18 @@ icon.
   inputs (no closures) so unchanged rows are skipped.
 - In zsh, "log" is a shell built-in; call the system log tool by its full
   path when reading the unified log.
+- Clickable links: NSDataDetector (link type) finds them; the matches get a
+  link attribute plus underline in an AttributedString shown by Text, with
+  .tint for the colour and an openURL environment action that only lets
+  http, https and mailto through to NSWorkspace.
+- Sidebar resize: NavigationSplitView with its own columnVisibility binding;
+  the system sidebar toggle is removed (.toolbar(removing: .sidebarToggle))
+  and replaced by a navigation toolbar button that changes the NSWindow
+  frame (setFrame, origin moved left by the sidebar width) and flips the
+  visibility with animations disabled. The sidebar width is read from where
+  the content column starts. That extra navigation item pulled the chat's
+  primary-action button to the left; a flexible ToolbarSpacer (macOS 26+)
+  before it puts it back at the right edge.
+- Delete confirmation uses a modal NSAlert with a destructive first button.
+- Right-click (context) menus can't be opened by background UI automation;
+  test such actions through the core's API instead.
