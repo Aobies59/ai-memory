@@ -174,6 +174,10 @@ PROTON MAIL CLIENT
   Save draft, discard.
 - Contacts window, and Settings (General, Addresses, Account).
 - Dock badge = inbox unread count. Notifications for new unread inbox mail.
+- Menu bar item (setting "keep running in the menu bar", on by default):
+  envelope icon with the inbox unread count. Its menu: unread count, the
+  last 5 new mails (click opens one), Open, New Message, Check for New Mail,
+  Send Test Notification, Settings, Quit.
 
 
 7. CONTROLS
@@ -224,6 +228,23 @@ PROTON MAIL CLIENT
 - Sending: save the draft, upload new attachments, look up each recipient's
   keys (internal = RecipientType 1 with an encrypt-capable key; otherwise
   clear), build packages, POST send.
+- Background core: the mail core (unlock, event polling, notifications)
+  starts when the process starts, NOT when the main window opens, so it runs
+  with no window. Closing the last window does not quit: the app drops its
+  Dock icon and lives in the menu bar. Opening any window brings the Dock
+  icon back; reopening the app brings the main window back. Only Quit stops
+  it. With the setting off, closing the last window quits as before.
+- Optional "open at login": at login the app starts in the menu bar with no
+  window.
+- The app asks the OS not to throttle it while in the background (without
+  keeping the computer awake) and checks for mail right after waking.
+- Clicking a notification opens the main window, switches to Inbox and opens
+  that mail (the conversation in conversation mode, so the notification
+  carries the conversation ID). If the row is not loaded yet, it is selected
+  when the Inbox list finishes loading.
+- "Send Test Notification" (settings and menu bar) posts a sample
+  notification, or says plainly that notifications are turned off for the
+  app in the OS settings.
 - The event poll interval defaults to 30 s (15 s / 1 min / 5 min). On any
   change it reloads counts, labels and the current list, keeping the
   selection.
@@ -278,6 +299,10 @@ PROTON MAIL CLIENT
   continued. Use embed=true and the "iOS" message channel (section 5).
 - An app-version header that looks like an official client but is not
   registered (e.g. "macos-mail@1.0.0") gets 401. "Other" works.
+- Notifications can be silently blocked by the OS (permission denied once,
+  or never granted). Nothing errors: the app just never shows alerts. A test
+  button that checks the permission first and explains it saved a lot of
+  guessing.
 - When background work seems stuck, check how many items there are before
   debugging: an apparent "stall" was just a folder with only 9 items.
 
@@ -329,3 +354,22 @@ PROTON MAIL CLIENT
   passes scroll events to the outer scroll view and sizes itself to its
   content.
 - Registered as a mailto: URL handler in the bundle's Info.plist.
+- Menu bar mode: a SwiftUI MenuBarExtra (menu style). The Dock icon is
+  hidden by switching the activation policy to accessory when no titled
+  window is visible, and back to regular when one opens. The app delegate
+  returns false for "terminate after last window closed" while menu bar mode
+  is on.
+- On macOS 14 a Window scene always opens at launch, so a login launch
+  (detected from the launch Apple event's "launched as login item" flag)
+  closes the main window right away. Open at login uses the main-app login
+  item service, which remembers the bundle's path: re-enable it after moving
+  the app.
+- App Nap would delay the polling timer in the background; a
+  user-initiated activity that still allows idle sleep keeps it on time.
+  A workspace "did wake" notification triggers an immediate poll.
+- Notification clicks arrive through the user-notification center delegate,
+  set in "will finish launching" so clicks that launch the app are caught.
+- If notifications are off, the user turns them on in System Settings >
+  Notifications > Proton Mail Swift.
+- App icon: Apple Mail's icon, copied from the system Mail app at build time
+  and never stored in the repo.
