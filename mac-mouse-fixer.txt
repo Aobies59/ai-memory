@@ -1,146 +1,178 @@
-MAC MOUSE FIXER
-===============
+MAC MOUSE FIXER (macOS ONLY)
+============================
 
-*** MACOS-ONLY APP ***
-This app exists only to fix macOS behaviour. Other systems (Windows, most
-Linux desktops) already behave this way out of the box: separate scroll
-direction for mouse and touchpad, and the mouse side buttons go back/forward.
-Rebuild it only on macOS (or on another OS that has the same two problems).
+*** THIS WHOLE FILE IS macOS-SPECIFIC ***
+- The app exists only to fix macOS. No other OS has these problems: Windows
+  and Linux desktops already have a separate scroll direction for mouse and
+  touchpad, scroll a fixed distance per wheel notch, and use the mouse side
+  buttons for back / forward.
+- So there is nothing to port. Rebuild it only on macOS.
+- Because of that, this file is an exception to the OS-neutral rule (decided
+  by the owner): it names macOS features, settings and event details freely.
+  It still contains no code.
 
 
 1. WHAT IT IS
 -------------
-- A small background app that lives only in the menu bar (no dock icon, no
-  windows). It makes a regular mouse behave like on Windows:
-    - Reverses the mouse wheel scroll direction, without touching the
-      trackpad (macOS has one shared "natural scrolling" setting for both).
-    - Smooth scrolling: each wheel notch glides instead of jumping, and
-      every notch scrolls the same distance (no scroll acceleration).
-    - The mouse side buttons go back / forward, like on Windows.
-- Starts automatically when the user logs in.
-- Needs the OS permission to watch and modify global input events
-  (accessibility / input-monitoring style permission). Without it nothing works.
+- A small macOS menu bar app (agent app: no Dock icon, no windows). It makes
+  a regular mouse behave like on Windows:
+    - Reverses the mouse wheel scroll direction without touching the
+      trackpad. macOS has one shared "Natural scrolling" setting for both, so
+      a trackpad user who wants Windows-style wheel scrolling can't get it
+      from System Settings.
+    - Smooth scrolling: each wheel notch glides instead of jumping, and every
+      notch scrolls the same distance (macOS's scroll acceleration removed).
+    - The mouse side buttons go back / forward, like on Windows. macOS ignores
+      them in most apps (Safari, Finder, ...).
+- Starts at login (macOS Login Items).
+- Needs the macOS Accessibility permission (Privacy & Security) to watch and
+  change global mouse events. Without it nothing works.
 
 
 2. TERMS
 --------
-- BACK button: mouse side button 4 (numbered 3 when counting from 0).
-- FORWARD button: mouse side button 5 (numbered 4 when counting from 0).
+- BACK button: mouse side button 4 (button number 3 when counting from 0).
+- FORWARD button: mouse side button 5 (button number 4 when counting from 0).
 - Wheel mouse: a regular mouse with a scroll wheel (notched or free-spinning).
-- Gesture device: trackpad, or a touch-surface mouse that scrolls like one.
+- Gesture device: a trackpad, or the Magic Mouse (touch surface), which
+  scrolls like a trackpad.
+- Event tap: the macOS mechanism that lets an app see, change or swallow
+  every input event in the user session before other apps get it.
 
 
 3. CORE RULES
 -------------
-- Scroll reversal applies ONLY to wheel mice. Trackpad scrolling is never
-  changed.
+- Scroll changes apply ONLY to wheel mice. Trackpad (and Magic Mouse)
+  scrolling is never changed.
 - Side buttons are swallowed (both press and release) and replaced by a
-  navigation action, so apps that already understand those buttons don't
-  navigate twice.
+  navigation action, so apps that already understand those buttons (some
+  browsers, code editors) don't navigate twice.
 - All other input passes through untouched.
 
 
 4. CONTROLS / BEHAVIOUR
 -----------------------
-- Scroll reversal: negate both vertical and horizontal scroll amounts of
-  every wheel-mouse scroll event (all representations of the amount: line
-  delta, fine/fixed-point delta and pixel delta), in place, before apps see it.
-- Telling mouse from trackpad, per scroll event:
-    - Non-continuous (line-based) scroll  -> wheel mouse.
-    - Continuous scroll with no gesture phase and no momentum phase
-      -> wheel mouse (smooth/free-spin mice).
-    - Continuous scroll with a gesture or momentum phase -> trackpad (left
-      alone). A touch-surface mouse is treated like a trackpad.
-- Smooth scrolling (only for notched, line-based wheel events; mice that
-  already send smooth continuous scroll are only reversed, not smoothed):
+- One active event tap at the session level, inserted at the head, listening
+  to scroll-wheel events and "other mouse button" down / up events.
+- Telling mouse from trackpad, per scroll event (using the event's
+  "is continuous", "scroll phase" and "momentum phase" values):
+    - Not continuous (line-based) -> wheel mouse.
+    - Continuous, with scroll phase 0 and momentum phase 0 -> wheel mouse
+      (smooth / free-spin mice, e.g. some Logitech wheels).
+    - Continuous, with a scroll or momentum phase -> trackpad or Magic Mouse
+      (left alone).
+- Scroll reversal (when smooth scrolling doesn't apply): negate both vertical
+  and horizontal amounts in place, in every form the event carries them:
+  line delta, fixed-point delta and pixel (point) delta.
+- Smooth scrolling (only for line-based wheel events; continuous wheel mice
+  are only reversed, not smoothed):
     - Swallow the original event. Keep ONLY its direction per axis (+1 / -1),
-      never its amount: the amount includes the OS's scroll acceleration.
+      never its amount: macOS has already applied its scroll acceleration.
     - Add a fixed 80 px per notch (in the reversed direction if reversal is
       on) to a per-axis "remaining distance".
-    - A frame timer at 120 per second posts pixel-based scroll events, each
+    - A frame timer at 120 per second posts pixel-unit scroll events, each
       covering 15% of what is left (ease-out, about 200 ms per glide). Below
       1 px left, post the rest and stop the timer.
     - Only whole pixels can be posted: keep the sub-pixel leftover and add it
       to the next frame.
     - Scrolling in the opposite direction drops the rest of the old glide.
     - Any trackpad scroll stops a running glide.
-    - Posted events carry the original modifier keys (so shift+scroll still
-      scrolls sideways) and a marker value, so the app's own event filter
-      recognises and passes them through instead of processing them again.
-- BACK press -> "navigate back"; FORWARD press -> "navigate forward". Acts on
+    - Posted events copy the original modifier flags (so Shift+scroll still
+      scrolls sideways) and carry a marker in the event's "source user data"
+      value, so the app's own event tap passes them through untouched.
+- BACK press -> navigate back; FORWARD press -> navigate forward. Acts on
   press, nothing on release.
-- Navigation is done by faking the OS "two-finger swipe back/forward"
-  navigation gesture, not by a keyboard shortcut. Reason: shortcuts differ
-  per app and per keyboard layout (bracket keys move on non-US layouts, and
-  in code editors cmd+bracket means indent). The swipe works in every app that
-  supports trackpad swipe navigation (browsers, file manager, ...).
-- The navigation action is posted after the event filter returns, not from
-  inside it.
+- Navigation fakes the macOS two-finger "swipe between pages" gesture, not a
+  keyboard shortcut. Reason: shortcuts differ per app and per keyboard layout
+  (Cmd+[ needs a different key on non-US layouts, and in code editors Cmd+[
+  means outdent). The swipe works in every app that supports trackpad swipe
+  navigation (Safari, Chrome, Finder, ...).
+- The swipe is posted after the event tap callback returns (queued on the
+  main thread), not from inside the callback.
 
 
-5. UI SURFACES
+5. THE FAKE SWIPE (undocumented macOS event fields)
+---------------------------------------------------
+- Not in Apple's public documentation; taken from well-known open-source
+  mouse tools. Confirmed working on macOS 26 (2026-12-15).
+- Create an empty event and set these numbered event fields:
+    - event type = gesture (type 29); field 55 = 29 as well.
+    - field 110 (gesture HID type) = 16 (swipe).
+    - field 115 (swipe direction) = 4 for BACK (swipe left),
+      8 for FORWARD (swipe right).
+    - field 132 (gesture phase) = 1 (began).
+- Post it at the HID level, then set field 132 = 4 (ended) and post it again.
+
+
+6. UI SURFACES
 --------------
-- Menu bar icon: a mouse symbol. Shown dimmed while the input permission is
-  missing.
+- Menu bar icon: a mouse symbol. Shown dimmed while the Accessibility
+  permission is missing.
 - Menu:
     - "Reverse Mouse Scrolling" (checkmark toggle, default ON).
     - "Smooth Mouse Scrolling" (checkmark toggle, default ON).
     - "Side Buttons Go Back / Forward" (checkmark toggle, default ON).
     - "Launch at Login" (checkmark toggle).
     - "Grant Accessibility Permission..." (only while permission missing):
-      shows the OS prompt and opens the relevant privacy settings page.
+      shows the macOS prompt and opens Privacy & Security > Accessibility.
     - "Quit".
 - Toggles take effect immediately and are saved between runs.
 
 
-6. STARTUP AND PERMISSION
+7. STARTUP AND PERMISSION
 -------------------------
-- On first ever launch, register the app to launch at login (default ON).
+- On first ever launch, register the app itself as a Login Item (default ON).
   The user can turn it off from the menu.
-- On launch, ask for the input permission (OS prompt). If not yet granted,
-  re-check every 2 s and start working as soon as it is granted, no restart
-  needed.
-- If the OS disables the event filter (timeout / user input), re-enable it
+- On launch, check the Accessibility permission with the system prompt. If
+  not yet granted, re-check every 2 s and start working as soon as it is
+  granted, with no restart.
+- If macOS disables the event tap (timeout or user input), re-enable it
   immediately.
 
 
-7. SMOOTH SCROLLING DECISIONS (owner feedback)
+8. SMOOTH SCROLLING DECISIONS (owner feedback)
 ----------------------------------------------
 - Added because plain notch-by-notch scrolling felt choppy.
-- First version used the OS's accelerated scroll amount: the owner rejected
-  it as too "dynamic" / trackpad-like (faster spinning jumped further).
-  Now every notch is the same fixed distance, like on Windows. Spinning
-  faster only stacks more notches into the same glide.
+- The first version used macOS's accelerated scroll amount. The owner
+  rejected it as too "dynamic" / trackpad-like (faster spinning jumped
+  further). Now every notch is the same fixed distance, like on Windows.
+  Spinning faster only stacks more notches into the same glide.
 - 40 px per notch was too short; 80 px confirmed right (roughly one notch on
   Windows). The ~200 ms ease-out glide was confirmed to feel good.
 
 
-8. PITFALLS FOUND THE HARD WAY
+9. PITFALLS FOUND THE HARD WAY
 ------------------------------
-- The input permission is tied to the app's code signature. Signing with a
-  throw-away signature means the permission is lost on every rebuild; sign
-  with a stable developer identity.
-- An app that posts synthetic scroll events and also filters scroll events
-  sees its own events again: mark them and let them through.
-- Launch-at-login registration needs a proper installed app bundle (put it in
-  the system applications folder), not a loose executable.
+- macOS ties the Accessibility permission to the app's code signature. An
+  ad-hoc signature changes on every build, so the permission is lost on each
+  rebuild. Sign with the owner's Apple Development certificate (looked up at
+  build time, never hard-coded) and keep a fixed bundle identifier.
+- An app that posts synthetic scroll events and also taps scroll events sees
+  its own events again: mark them and let them through.
+- Login Item registration needs a real .app bundle installed in
+  /Applications, not a bare executable.
 
 
-9. BUILD / DEV NOTES
---------------------
-- Built from the command line with a build script (no IDE project): compile,
-  assemble the app bundle, sign, optionally install to the applications
-  folder and restart it.
-- Universal binary (both ARM and Intel).
+10. BUILD / DEV NOTES
+---------------------
+- Built from the command line with a build script (no Xcode project):
+  compile, assemble the .app bundle, sign, and optionally install to
+  /Applications and restart it.
+- Universal binary (Apple silicon and Intel). Minimum macOS 13.
+- Source is on GitHub, public, under the PolyForm Noncommercial license.
 
 
-10. KNOWN LIMITATIONS / OPEN ITEMS
+11. KNOWN LIMITATIONS / OPEN ITEMS
 ----------------------------------
-- No known bugs. Owner tested and confirmed on 2026-12-15 that everything
-  works: wheel scroll reversed, trackpad left alone, side buttons go
-  back/forward (swipe direction mapping as described above is correct).
-  Smooth scrolling (fixed 80 px per notch) confirmed on 2026-12-16.
-- The faked swipe gesture uses undocumented event fields; it may break in a
-  future OS update. Fallback idea: send the app's back/forward keyboard
-  shortcut, or pass the raw buttons to apps known to handle them.
-- Apps without swipe navigation support won't react to the side buttons.
+- No known bugs. The owner confirmed on 2026-12-15 that everything works:
+  wheel scroll reversed, trackpad left alone, side buttons go back / forward
+  (the swipe direction mapping above is correct). Smooth scrolling (fixed
+  80 px per notch) confirmed on 2026-12-16.
+- The fake swipe relies on undocumented event fields and may break in a
+  future macOS update. Fallback idea: send each app's back/forward keyboard
+  shortcut, or pass the raw buttons through to apps known to handle them.
+- Apps without swipe navigation won't react to the side buttons.
+- The Magic Mouse is treated as a trackpad, so it's never reversed or
+  smoothed.
+- The owner decided not to promote the app (e.g. on Reddit), because the
+  popular existing "Mac Mouse Fixer" app already does the same.
