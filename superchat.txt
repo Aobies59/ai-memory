@@ -7,7 +7,9 @@ features, background mode and notifications built. Chat view has typing
 indicators, read receipts, retry/cancel for failed messages, sending
 images and files by paste or drag, an audio player and on-device
 transcription of audio messages, and a contact panel (profile, network
-details, shared media, files and links).
+details, shared media, files and links). Made faster and smoother
+(owner confirmed), screen recordings send, and notifications show the app
+icon.
 
 
 1. WHAT IT IS
@@ -279,6 +281,28 @@ details, shared media, files and links).
       pixels), made once and cached, not the full-size file.
     - Following the bottom when content grows is done by the app, coalesced
       and capped; see pitfalls.
+- Speed rules (owner asked for "faster and smoother", confirmed better
+  2026-12-17). Most cost was redrawing far more than changed:
+    - The composer's draft lives in the composer only: keeping it in the
+      chat view redrew every message on every keystroke.
+    - "Typing..." events arrive for every chat on every network. Only the
+      small rows that show them (the line under the last message, a chat
+      list row's preview line) read typing state. Repeats that change
+      nothing (same people typing) don't touch the observed state; expiry
+      times are kept outside it.
+    - Each message row is prepared once per list update as a plain value
+      (day divider, show sender, replied-to message, readers, read state),
+      so rows that didn't change are skipped. Rows get a flag for "is dm",
+      not the whole chat, which changes with every new message's preview.
+    - Room and message updates equal to what's stored are ignored.
+    - Avatars are decoded at the size shown (64/128/256 pixels) and off the
+      main thread; chat photos with a known size load in the background
+      behind a placeholder of that size (unknown size: decoded right away,
+      so the layout doesn't jump). Same for the contact panel's media grid.
+    - Core replies are parsed once, straight into their types: first only
+      the header (id, method, error), then the result. Before, each reply
+      was parsed, re-serialised and parsed again. Splitting the incoming
+      stream into lines only searches the newly arrived bytes.
 - Opening media (owner reported a photo opening in a text editor): stored
   media files have no extension, so clicking a photo or file opens a hard
   link (a copy if linking fails) in the cache folder named with the file's
@@ -323,6 +347,18 @@ details, shared media, files and links).
 - Pasted images are written to a temporary file in the app's cache folder
   (named "image.png" / "image.jpg" when sent) and deleted after sending or
   when leaving the chat; the user's own files are never touched.
+- Dropped and pasted files are sent from a private copy in that cache folder
+  (one folder per file, so the name stays as it was; same-disk copies are
+  instant clones), deleted after sending. The core isn't allowed to read
+  protected folders like the Desktop, where screen recordings land.
+- Drops accept "promised" files as well as ordinary ones: the floating
+  preview after a screen recording or screenshot hands over a promise that
+  the system writes out on request. Dragged text and links are ignored.
+- Videos that aren't MP4 (screen recordings are QuickTime .mov) are
+  rewrapped as MP4 before sending, copying the video stream as it is (a
+  fraction of a second); if that fails it's re-encoded; if that fails too
+  the original is sent. Signal refuses QuickTime video. Owner confirmed a
+  screen recording sends to Signal (2026-12-17).
 - Core side: a "send file" call takes a local path, name, optional caption
   and reply, imports the file into the media store and sends it through the
   bridge like any other own message.
@@ -491,6 +527,8 @@ details, shared media, files and links).
   notification and marks the chat read; Mark as Read.
 - A chat's notifications are removed once it's read, here or elsewhere.
 - Owner confirmed notifications appear (test notification, 2026-12-15).
+- Notifications show the app icon (owner confirmed 2026-12-17). They had
+  shown a blank square: see pitfalls.
 
 
 18. PITFALLS FOUND THE HARD WAY
@@ -559,6 +597,25 @@ details, shared media, files and links).
 - A failed send whose cause is account-wide (Discord's terms) looks like a
   per-message error; surface the account's state in the chat so the user
   knows retrying won't help yet.
+- Notifications showed a blank icon although the app's icon was fine
+  everywhere else. The notification system keeps the first icon it saw for
+  an app (here, before the app had one), and rebuilding, re-registering
+  the app, new build numbers, restarting the notification service, or
+  turning notifications off and on did not clear it. What worked: make the
+  system forget the app completely (unregister it, move the app where the
+  file indexer won't re-find it, restart the notification service, check
+  it's gone from the notification settings), then reinstall and allow
+  notifications again. A throwaway test app with its own ID and the same
+  icon is the quick way to tell a stale record from a broken icon.
+- A send that fails inside a bridge's own checks may leave nothing useful
+  in the core log; the reason is stored with the message (its send status
+  error) and shown as the failed message's tooltip. Look there first.
+- Bridges check outgoing media against the network's accepted types:
+  Signal accepts MP4 video but not QuickTime ("unsupported media type
+  (video/quicktime in m.video)").
+- The core runs as a separate process, so it doesn't get the access the
+  system grants the app for a file the user drops or pastes; files from
+  protected folders must be copied by the app first.
 - The Discord, Slack and HTTP-client libraries need Beeper's forks
   (replacement directives copied from the bridges' own build files).
 - The Signal bridge links a native crypto library that must be built from
@@ -623,7 +680,6 @@ details, shared media, files and links).
 - WhatsApp contacts known only by their privacy ID show no phone number
   until WhatsApp links them to a number. Discord and Telegram details are
   not refreshed on opening the panel (saved info only).
-- Contact panel not yet checked after the animation fix (built, not run).
 - Contacts whose network name is invisible (e.g. a single soft hyphen) show a
   blank name; could fall back to the phone number.
 - App icon is a placeholder (the system Messages icon). Doesn't start at
@@ -666,6 +722,25 @@ details, shared media, files and links).
   (AVURLAssetOverrideMIMETypeKey).
 - App icon: copied from the system Messages app's icon at build time
   (placeholder). On other OSes pick any placeholder until a real icon exists.
+  Only the classic .icns is used (no asset catalog / layered "Liquid
+  Glass" icon, no CFBundleIconName), the app is signed with the hardened
+  runtime, each build gets a new CFBundleVersion (a timestamp) and the
+  build re-registers the bundle with lsregister -f. To clear a stale blank
+  notification icon: quit the app, lsregister -u it, move the bundle out of
+  Spotlight's reach, killall NotificationCenter usernoted, check it's gone
+  from System Settings > Notifications, rebuild, allow again.
+- Hardened runtime denies microphone and Apple Events silently unless the
+  matching entitlements are added (tccd logs it); nothing in the app needs
+  them yet.
+- Dropped files: onDrop with NSItemProvider (file URL first; otherwise the
+  first registered type that is data but not text or URL, read with
+  loadFileRepresentation, which covers file promises from the screenshot
+  and screen-recording thumbnail). The promised file's temporary location
+  disappears when the callback returns, so it's copied inside it. The core
+  hits the Desktop's privacy protection (TCC) when reading paths the app
+  was given by a drop.
+- Video conversion: AVAssetExportSession export(to:as: .mp4) with the
+  passthrough preset, then HighestQuality as fallback.
 - Paste: CMD+V goes straight to the focused text field's field editor and
   never reaches a retargeted Edit > Paste menu item, so a local key-down
   event monitor catches CMD+V in a chat, takes it if the pasteboard holds a
@@ -702,6 +777,13 @@ details, shared media, files and links).
   AVAssetImageGenerator on the extension-named hard link; file icons come
   from NSWorkspace icon(for: UTType).
 - Image thumbnails: ImageIO's thumbnail-from-source with a 640-pixel max
-  size, cached per path.
+  size, cached per path. Decoding runs in a detached task (the CGImage is
+  handed back in an unchecked-Sendable box) and the NSImage is cached on
+  the main actor; views show a cached copy at once, otherwise load in a
+  .task keyed by the path.
+- SwiftUI observation is per property: one dictionary of typing state for
+  all chats invalidates every view that reads it. Read it only in tiny
+  subviews, and mark message cells Equatable (.equatable()) with value-only
+  inputs (no closures) so unchanged rows are skipped.
 - In zsh, "log" is a shell built-in; call the system log tool by its full
   path when reading the unified log.
