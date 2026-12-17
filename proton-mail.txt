@@ -186,6 +186,19 @@ PROTON MAIL CLIENT
   draft, CMD+SHIFT+K contacts.
 - Trash in Trash, Spam or Drafts means permanent delete, after a
   confirmation.
+- Single keys in the main window (Gmail style), no modifiers:
+    Esc closes the open mail (clears the selection).
+    J opens the next mail, K the previous one; with nothing open J starts at
+      the top and K at the bottom. The list scrolls to the new row, and more
+      rows load when nearing the end.
+    D archives the selected mail and opens the next one below it (or the one
+      above if it was the last). Does nothing inside Archive.
+    S toggles read / unread on the selected mail.
+- These keys must not be menu shortcuts: plain-letter menu shortcuts fire
+  while typing. Handle them in a key listener that only acts when the main
+  window is focused, no sheet is open, the user is logged in and focus is
+  not in a text field or editor. A read-only message body may have focus.
+  With Cmd, Ctrl or Opt held, the keys pass through untouched.
 
 
 8. BEHAVIOUR DETAILS
