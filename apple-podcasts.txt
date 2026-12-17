@@ -1,0 +1,101 @@
+APPLE PODCASTS DESKTOP CLIENT
+=============================
+
+1. WHAT IT IS
+-------------
+- An unofficial desktop app for Linux and Windows that wraps Apple's own
+  Apple Podcasts web player (https://podcasts.apple.com) in a dedicated window
+  and adds desktop integration around it.
+- Goal: use Apple Podcasts on computers that have no official app, while
+  staying in sync with the owner's Apple account (followed shows, listening
+  progress, played state) on their iPhone and Mac.
+- Needs no OS privacy permissions. It needs network access, a persistent
+  app-data folder for the web session (cookies and storage), and OS media
+  controls and notifications.
+- Status (2026-12-17): design decided, NOTHING built yet. The owner doesn't
+  need it on macOS, so it will be built later on a Linux or Windows machine.
+
+
+2. TERMS
+--------
+- Web player: Apple's Apple Podcasts website, the page the app shows.
+- Wrapper: the app itself, which hosts the web player in an embedded browser
+  view and adds native features on top.
+- Catalog API: Apple's public search/lookup service for podcasts
+  (itunes.apple.com/search?media=podcast and /lookup). No account needed.
+
+
+3. DECISIONS AND WHY
+--------------------
+- Wrapper chosen over a standalone RSS client (owner's choice, 2026-12-17).
+  Reason: Apple has no public API for account sync. The web player already
+  does sign-in and sync. A wrapper gets that without reverse-engineering
+  private APIs or handling Apple session tokens.
+- Rejected alternative, kept for reference: own client that searches with the
+  catalog API and plays episodes straight from each show's RSS feed. Robust
+  and supports offline downloads, but cannot sync with the Apple account.
+- Out of scope: paid Apple Podcasts Subscriptions content beyond whatever the
+  web player itself can play. Don't try to bypass Apple's purchase or
+  authentication systems.
+
+
+4. CORE RULES
+-------------
+- The user signs in through Apple's own page inside the web player. The app
+  never asks for, reads or stores the Apple password or tokens itself. It only
+  keeps the embedded browser's normal persistent session so the user stays
+  signed in between launches.
+- Only podcasts.apple.com and Apple's own sign-in pages load inside the app
+  window. Every other link opens in the user's default external browser.
+- Single instance: launching it again focuses the existing window.
+- Don't change Apple's page content beyond small, optional style fixes.
+  Native features read the page's media state; they don't replace its UI.
+
+
+5. PLANNED FEATURES (not yet confirmed by the owner)
+----------------------------------------------------
+- Window: remembers size, position and maximised state between launches.
+- Tray / panel icon: show or hide the window, play/pause, next/previous
+  (skip forward/back), quit. Closing the window hides it to the tray and
+  playback keeps going. Quit only from the tray menu or the app menu.
+- OS media controls: hardware media keys and the OS "now playing" widget
+  control the web player. Show the episode title, show name and artwork.
+  The web player probably already publishes this through the browser's
+  standard media-session feature; check that it reaches the OS before
+  writing anything custom.
+- Notification when a new episode starts (optional, off by default).
+- Keyboard: space play/pause, left/right skip back/forward, reload, zoom
+  in/out/reset. Use the web player's own shortcuts where they exist.
+- Start minimised to tray and launch at login (both optional, off by default).
+
+
+6. THINGS TO VERIFY FIRST (open questions)
+------------------------------------------
+- Does the web player accept the embedded browser, or does it show an
+  "unsupported browser" page? If it does, send a current mainstream browser
+  user-agent string for the web player only.
+- Does sign-in work in the embedded view (pop-up windows, two-factor codes,
+  passkeys)? Sign-in pop-ups must open inside the app, not the external
+  browser, or the session won't reach the app.
+- Do sync and progress actually show up on the iPhone after listening in the
+  app?
+- Does any content need DRM support in the embedded browser? Normal episodes
+  are plain audio files, so probably not.
+
+
+7. PITFALLS FOUND THE HARD WAY
+------------------------------
+- None yet (nothing built).
+
+
+8. KNOWN LIMITATIONS
+--------------------
+- No real offline downloads: the web player streams only.
+- Depends on Apple's web UI. If Apple changes or removes the web player, the
+  app breaks, and any style fixes or media-state reading may need updating.
+
+
+9. OS-SPECIFIC NOTES: macOS
+---------------------------
+- Not needed on macOS: the official Apple Podcasts app exists there. The
+  owner decided not to build it for macOS.
