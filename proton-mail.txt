@@ -293,6 +293,32 @@ PROTON MAIL CLIENT
 - Measured: a 9-conversation folder was prefetched as one group in about
   4 seconds.
 
+Speed (measured 2026-12-17, after the fixes below):
+- Opening a mail: the cached thread is ready about 10 ms after the work
+  starts. The text shows 0.3 to 0.5 s after selecting (was about 2 s).
+  The first mail after launch is slower (about 1 s, first window layout).
+- Prefetch group of 10: 0.2 s from cache, up to about 2.3 s when
+  downloading (was 12.5 s).
+- Rules that got there:
+    - Never convert HTML to plain text with a full HTML engine just for
+      previews. Strip tags with a fast pattern pass, in the background.
+    - Decrypting, parsing and inlining images all run off the UI thread.
+      Work that is cheap per call but runs on every redraw (such as the
+      "has remote content" check) is done once per mail and stored.
+    - Never add or remove toolbar buttons when the selection changes; keep
+      them and disable them. Re-adding them re-lays out the whole window.
+    - When switching mails, replace the old thread with the new one in one
+      step. Do not blank to a spinner first (only when nothing is cached).
+    - Load the messages of a thread in parallel, keeping their order.
+    - Keep a few message renderers created and started ahead of time and
+      reuse them; creating one cost about 0.4 s.
+    - Size the message view to its text as soon as the text is laid out.
+      Waiting for "fully loaded" also waits for every remote image.
+- How it was found: temporary timing logs (durations only, never mail
+  content) around each step, plus sampling the process while a mail opened.
+  For such tests, turn "mark as read when opened" off and back on after,
+  so the test does not change the owner's mail.
+
 
 10. PITFALLS FOUND THE HARD WAY
 -------------------------------
@@ -311,6 +337,9 @@ PROTON MAIL CLIENT
   or never granted). Nothing errors: the app just never shows alerts. A test
   button that checks the permission first and explains it saved a lot of
   guessing.
+- A slow step can hide as "waiting": an await that takes 0.5 s may just be
+  waiting for a busy UI thread. Log when the work actually starts, not
+  only when it ends.
 - When background work seems stuck, check how many items there are before
   debugging: an apparent "stall" was just a folder with only 9 items.
 
@@ -355,8 +384,17 @@ PROTON MAIL CLIENT
   CryptoKit AES-GCM.
 - The verification web view registers a script message handler named "iOS"
   and uses the default website data store.
-- Debug-level unified log lines do not show in "log show"; run the binary
-  from a terminal with OS_ACTIVITY_DT_MODE=1 to see them.
+- Debug-level unified log lines do not show in "log show". Use
+  "log stream --level debug" filtered by the app's subsystem while it runs.
+- The slow plain-text conversion was NSAttributedString's HTML importer.
+- The view for each message is a WKWebView; the reuse pool shares one
+  non-persistent website data store, so they share a web process.
+- Sizing early: on didCommit, poll the document height every 50 ms with
+  evaluateJavaScript (works even with page JavaScript disabled) until
+  didFinish.
+- The single-key shortcut monitor only sees events for the key window;
+  synthetic background key presses do not reach it, so the Go menu items
+  (Next / Previous / Close Message) are the way to drive it in tests.
 - Message bodies, the rich editor and the verification page are WKWebViews.
   Remote content is blocked with a WKContentRuleList. The message web view
   passes scroll events to the outer scroll view and sizes itself to its
