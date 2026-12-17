@@ -11,7 +11,9 @@ details, shared media, files and links). Made faster and smoother
 (owner confirmed), screen recordings send, and notifications show the app
 icon. Links in messages are clickable, the window grows with the sidebar,
 and own messages can be edited and deleted where the network allows it
-(all owner-confirmed 2026-12-17).
+(all owner-confirmed 2026-12-17). Chat switching made smooth (no blank
+frame, no jumping) and a freeze while typing long text fixed (owner
+confirmed 2026-12-17).
 
 
 1. WHAT IT IS
@@ -285,6 +287,21 @@ and own messages can be edited and deleted where the network allows it
     - While not following, growth keeps what the user is reading in place.
     - Sending a message always resumes following and jumps to the bottom.
     - Switching chats resumes following.
+- Switching chats (owner compared it with Beeper, confirmed smooth
+  2026-12-17):
+    - The previous chat stays on screen until the new chat's first page of
+      messages (and its read receipts, fetched alongside) has arrived; then
+      title, toolbar and messages swap in one step. Never show an empty
+      chat in between. The chat list highlights the new chat at once.
+    - Messages arriving for the new chat while its page loads are held and
+      merged in when it appears. Typing and sending go to the chat on
+      screen, not the one just clicked.
+    - The new chat is drawn once, already at the bottom.
+    - The chat's title and toolbar are updated in place, not rebuilt per
+      chat (rebuilding the window toolbar was a measurable cost).
+    - "Distance from the bottom" must count the toolbar's strip overlapping
+      the top of the list; otherwise a just-opened chat thinks it is 52
+      points off the bottom and nudges the last message into place.
 - Scroll-to-bottom button: round, frosted, bottom-right corner of the chat,
   appears when scrolled more than 400 points up from the newest message;
   clicking it animates to the newest message and resumes following.
@@ -637,6 +654,19 @@ and own messages can be edited and deleted where the network allows it
   code when the content or container size changed, at most once per
   run-loop turn and at most 30 times a second. Use a scroll-to-edge command,
   not scroll-to-a-row (which makes the lazy list measure rows).
+- The app froze at full CPU (window stopped drawing) when the composer grew
+  with long text, and chat switching was slow. Cause: the window computed
+  its minimum size by measuring the whole view, including the message
+  list; a lazily built list only estimates its height, the estimate
+  changes as rows are prepared ahead of the scroll position, each change
+  moved the window's minimum size, which laid the list out again, which
+  prepared rows again: an endless loop. Even when it ended, measuring the
+  list at almost no width (every message re-wrapped) cost most of a chat
+  switch. Fix: the message list reports exactly the space it is offered and
+  is never measured by its parents (also not for alignment). Swapping the
+  lazy list for a plain one only hid the loop and made switching slower.
+  A timer-based watchdog can't catch this loop: timers never fire while it
+  spins.
 - Bridges only keep a contact's phone numbers and usernames if the Matrix
   side says it supports extra profile metadata; otherwise they throw them
   away before saving. Phone numbers also need the bridge setting that
@@ -812,6 +842,18 @@ and own messages can be edited and deleted where the network allows it
   (coalesced, max 30/s). Anchoring size changes to the bottom ignored rows
   growing in place, and ScrollViewProxy.scrollTo on every size change
   together with that anchor caused the freeze in the pitfalls.
+- Message list sizing: a custom SwiftUI Layout around the list whose
+  sizeThatFits returns the proposed size (fallback for nil/infinite) and
+  whose explicitAlignment returns nil for both axes (the default
+  implementation places the subviews, laying the list out again). The
+  window's minimum size came from .frame(minWidth:minHeight:) on the
+  window content (NSHostingView minSize / SizeConstraints); sizingOptions
+  on the hosting view didn't stop it. Selectable text
+  (.textSelection(.enabled)) makes an NSTextField per message, about 20 ms
+  per switch with the lazy list; kept. Toolbar and navigation title live
+  in a modifier applied outside the chat view's per-room .id(...).
+  Distance from the bottom uses scrollGeometry.visibleRect.maxY, which
+  includes the toolbar's top content inset; contentOffset alone doesn't.
 - Audio: AVPlayer with the item's audioTimePitchAlgorithm set to
   timeDomain (speech keeps its pitch at 1.5x and 2x) and defaultRate for
   the speed. Ogg/Opus is decoded with AVAudioConverter from a
