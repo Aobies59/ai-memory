@@ -13,9 +13,10 @@ PROTON MAIL CLIENT
   SRP login plus the generic app-version header value "Other".
 - Needs no OS privacy permissions. It needs network access, the OS credential
   store (to remember the session) and OS notifications.
-- Status (2026-12-17): first version built. The login screen renders. Crypto
-  is tested offline, and SRP was checked against Proton's live signed
-  modulus. Full login, reading and sending NOT yet tested with a real account.
+- Status (2026-12-17): first version built. The owner logged in with a real
+  free account (through human verification) and read mail. The encrypted
+  local cache with prefetching in groups of 10 works. Sending and attachment
+  upload are NOT yet tested with a real account.
 
 
 2. TERMS
@@ -134,10 +135,14 @@ PROTON MAIL CLIENT
    key, then decrypt each address key's Token and unlock the address keys.
 7. Persist {uid, tokens, username, passphrase per user key ID} in the OS
    credential store. On launch, unlock straight from it.
-8. Human verification (9001): show Proton's own verification page in an
-   embedded web view. Inject a script that forwards window postMessage to the
-   app. Success arrives as {type "HUMAN_VERIFICATION_SUCCESS", payload {token,
-   type}}. Retry the failed call with headers
+8. Human verification (9001): show Proton's own page in an embedded web
+   view, at https://verify.proton.me/ with query items token, methods, theme
+   (1 dark, 2 light), locale, defaultCountry and embed=true. In embed mode
+   the page reports to a native message channel named "iOS" (the name
+   Proton's own mobile apps use), sending a JSON string {type, payload}.
+   Types: HUMAN_VERIFICATION_SUCCESS (payload {token, type}), NOTIFICATION
+   and ERROR (show the text), CLOSE (cancel), LOADED, RESIZE. On success,
+   close the page and redo the whole login with headers
    x-pm-human-verification-token and x-pm-human-verification-token-type.
 
 
@@ -211,17 +216,60 @@ PROTON MAIL CLIENT
   selection.
 
 
-9. PITFALLS FOUND THE HARD WAY
-------------------------------
+9. LOCAL MAIL CACHE
+-------------------
+- Goal: folders and messages open instantly. Everything shows from the cache
+  first, then refreshes from the API in the background.
+- Kinds of entries: folder lists (first 50 rows of each folder, view mode and
+  sort; not for searches or filters), conversation metadata, full messages
+  (body still in Proton's own encryption) and decrypted attachments up to
+  15 MB. Drafts are never cached.
+- Storage: one folder per user (hashed user ID), one file per entry, file
+  name = hash of the ID. Every file is encrypted with an authenticated cipher
+  under a random 256-bit key kept in the OS credential store, so subjects
+  and senders are never on disk in plain text. If the key is missing, the
+  old cache folder is wiped and a new key made.
+- Validity: a cached conversation counts only if its message count matches
+  the list row; for single messages the unread flag and labels come from the
+  fresh list row.
+- Prefetch: after a list loads, conversations are downloaded and decrypted
+  10 at a time (one group runs in parallel, groups run one after another),
+  starting at the top. Selecting a row restarts it from the row below the
+  selection, wrapping around. Loading more rows continues it. Already
+  prefetched items (ID + message count) are skipped. A folder switch
+  cancels it.
+- Opening a thread: show the cached thread, then fetch fresh metadata.
+  Rebuild only if the message IDs changed; otherwise just update unread and
+  labels.
+- Sync: an event deleting a message or conversation removes its cache entry.
+  A new reply changes the message count, so the conversation is fetched
+  again.
+- Limits: at most 6000 files or 600 MB, least recently used removed first
+  (pruned in the background after login).
+- Settings shows the cache size and a Clear button. Logout deletes the cache
+  and its key.
+- Measured: a 9-conversation folder was prefetched as one group in about
+  4 seconds.
+
+
+10. PITFALLS FOUND THE HARD WAY
+-------------------------------
 - In the native UI toolkit, a model type named "Label" clashes with the
   toolkit's own Label view. Call the mail label type something else.
 - The word "internal" is reserved in some languages. Don't use it as a field
   name.
 - A test that encrypts to a LOCKED private key fails silently. Use the public
   key for encryption.
+- Human verification: listening for window postMessage on the normal (not
+  embedded) page never fires, so the window never closed and login never
+  continued. Use embed=true and the "iOS" message channel (section 5).
+- An app-version header that looks like an official client but is not
+  registered (e.g. "macos-mail@1.0.0") gets 401. "Other" works.
+- When background work seems stuck, check how many items there are before
+  debugging: an apparent "stall" was just a folder with only 9 items.
 
 
-10. BUILD / DEV NOTES
+11. BUILD / DEV NOTES
 ---------------------
 - Two parts: the crypto core (Proton's own SRP and OpenPGP libraries) built
   as a static C library with a single JSON-in / JSON-out entry point, and
@@ -234,11 +282,11 @@ PROTON MAIL CLIENT
   modulus (no credentials sent).
 
 
-11. KNOWN LIMITATIONS / OPEN ITEMS
+12. KNOWN LIMITATIONS / OPEN ITEMS
 ----------------------------------
-- NOT tested with a real account yet. Login, reading, sending (package
-  format, signature type), attachment upload and human verification must be
-  checked by the owner.
+- Login, human verification, reading and the cache are confirmed with a real
+  account. Sending (package format, signature type) and attachment upload
+  must still be checked by the owner.
 - Not implemented: password-protected external messages, expiration, PGP to
   external keys (externals get clear-over-TLS), FIDO2 2FA, body full-text
   search, contact editing, filters, auto-reply, snooze, undo send, Calendar
@@ -247,7 +295,7 @@ PROTON MAIL CLIENT
   (attachments are encrypted to the old address key).
 
 
-12. OS-SPECIFIC NOTES: macOS
+13. OS-SPECIFIC NOTES: macOS
 ----------------------------
 - Native SwiftUI app (macOS 14+). The crypto core is built as a Go c-archive
   linked into a Swift package, the same way Proton's own iOS app uses its
@@ -255,7 +303,14 @@ PROTON MAIL CLIENT
 - Real .app bundle with a fixed bundle identifier, signed with the owner's
   Apple Development certificate (looked up at build time, ad-hoc fallback).
   This keeps the Keychain item readable across rebuilds.
-- Session is stored as one generic-password Keychain item.
+- Session is stored as one generic-password Keychain item; the cache key is
+  a second item in the same service.
+- The cache lives in the user's Application Support folder, encrypted with
+  CryptoKit AES-GCM.
+- The verification web view registers a script message handler named "iOS"
+  and uses the default website data store.
+- Debug-level unified log lines do not show in "log show"; run the binary
+  from a terminal with OS_ACTIVITY_DT_MODE=1 to see them.
 - Message bodies, the rich editor and the verification page are WKWebViews.
   Remote content is blocked with a WKContentRuleList. The message web view
   passes scroll events to the outer scroll view and sizes itself to its
