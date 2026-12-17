@@ -1,0 +1,263 @@
+PROTON MAIL CLIENT
+==================
+
+1. WHAT IT IS
+-------------
+- An unofficial native desktop client for Proton Mail that works with FREE
+  Proton accounts. The goal is to match as many features of Proton's web
+  client as possible.
+- The owner's requirement: no paid plan. The official IMAP/SMTP bridge only
+  works on paid plans, so the app talks to Proton's REST API directly, the
+  same API the web client uses.
+- Copied approach from existing third-party clients (hydroxide, proton-cli):
+  SRP login plus the generic app-version header value "Other".
+- Needs no OS privacy permissions. It needs network access, the OS credential
+  store (to remember the session) and OS notifications.
+- Status (2026-12-17): first version built. The login screen renders. Crypto
+  is tested offline, and SRP was checked against Proton's live signed
+  modulus. Full login, reading and sending NOT yet tested with a real account.
+
+
+2. TERMS
+--------
+- SRP: password-authenticated login. The password never goes to the server.
+- Mailbox password: same as the login password, unless the account uses
+  "two-password mode" (PasswordMode 2), where a second password unlocks keys.
+- Salted key passphrase: bcrypt(mailbox password, per-key salt). The last 31
+  characters of the bcrypt string (prefix + salt removed) unlock the user key.
+- User key / address keys: OpenPGP private keys. Address keys are unlocked
+  with a passphrase that is itself an OpenPGP message ("Token"), encrypted to
+  the user key. Old accounts have no Token: use the user key passphrase.
+- Label IDs: system folders have fixed string IDs:
+    0 inbox, 1 all drafts, 2 all sent, 3 trash, 4 spam, 5 all mail,
+    6 archive, 7 sent, 8 drafts, 9 outbox, 10 starred, 12 scheduled,
+    15 almost all mail, 16 snoozed.
+  Custom labels have Type 1, contact groups Type 2, folders Type 3.
+
+
+3. CORE RULES
+-------------
+- Identify honestly: app-version header "Other" plus our own User-Agent.
+  Never impersonate an official Proton client or a browser.
+- All decryption and encryption happens locally. Never send the password,
+  only SRP proofs.
+- Verify the server's SRP proof before trusting the session.
+- Store only tokens and the salted key passphrase, never the password. This
+  is the same thing the official bridge stores.
+- Message HTML renders with scripts disabled. Remote content is blocked by
+  default. Links open in the external browser only after a confirmation
+  showing the URL.
+
+
+4. API (base https://mail.proton.me/api)
+----------------------------------------
+- Headers on every call: x-pm-appversion: Other, User-Agent,
+  Accept: application/vnd.protonmail.v1+json. When logged in, also x-pm-uid
+  and "Authorization: Bearer <access token>".
+- Response envelope: JSON with "Code". 1000 or 1001 means OK. Otherwise
+  "Error" holds the message.
+  9001 = human verification. Details carry HumanVerificationToken, Methods and
+  WebUrl.
+- Keys are PascalCase ("LabelIDs", "MIMEType", "ID"). The decoder maps them:
+  a run of leading capitals is lowercased, except the last one when a
+  lowercase letter follows ("MIMEType" -> "mimeType", "CCList" -> "ccList").
+- Login:
+    POST core/v4/auth/info {Username} -> Version, Modulus (PGP-signed),
+      ServerEphemeral, Salt, SRPSession
+    POST core/v4/auth {Username, ClientEphemeral, ClientProof, SRPSession,
+      PersistentCookies 0} -> UID, AccessToken, RefreshToken, ServerProof,
+      PasswordMode, "2FA" {Enabled bit 1 = TOTP, bit 2 = FIDO2}
+    POST core/v4/auth/2fa {TwoFactorCode}
+    GET core/v4/keys/salts -> KeySalts [{ID, KeySalt}]. Call it right after
+      login; it needs a fresh session.
+    POST auth/v4/refresh {UID, RefreshToken, ResponseType "token",
+      GrantType "refresh_token", RedirectURI, State}, header x-pm-uid.
+      Refresh tokens are single use: persist the new pair right away.
+    DELETE core/v4/auth logs out.
+- Account: GET core/v4/users (User + Keys); GET core/v4/addresses
+  (Addresses + Keys with Token/Signature, Signature, DisplayName);
+  PUT core/v4/addresses/{id} {DisplayName, Signature}.
+- Labels: GET core/v4/labels?Type=1|3; POST, PUT and DELETE
+  core/v4/labels[/id] {Name, Color, Type, ParentID}.
+- Lists: GET mail/v4/messages or mail/v4/conversations with LabelID, Page,
+  PageSize (50), Sort=Time, Desc, Keyword, Unread, Attachments.
+  Counts: mail/v4/{messages|conversations}/count -> Counts [{LabelID, Total,
+  Unread}]. A conversation's per-folder time/unread is in Labels[] or
+  ContextTime / ContextNumUnread.
+- Detail: GET mail/v4/messages/{id} (full: Body armored, MIMEType, Header,
+  Attachments with KeyPackets); GET mail/v4/conversations/{id} -> Messages
+  (metadata only, fetch each body).
+- Actions (max 150 IDs a call): PUT {base}/read | unread | label | unlabel |
+  delete with {IDs, LabelID}. Conversation unread and delete need LabelID =
+  the current folder. Moving = labelling with a folder ID.
+  Empty folder: DELETE mail/v4/messages/empty?LabelID=.
+- Attachments: GET mail/v4/attachments/{id} returns the raw data packet.
+  Upload: POST mail/v4/attachments, multipart with MessageID, Filename,
+  MIMEType, Disposition and binary KeyPackets, DataPacket, Signature.
+- Drafts: POST mail/v4/messages {Message:{Subject, Sender{Name,Address},
+  ToList, CCList, BCCList, Body (armored, encrypted and signed to the sender
+  address key), MIMEType, Unread 0, AddressID}, ParentID, Action (0 reply,
+  1 reply all, 2 forward)}; PUT mail/v4/messages/{id} {Message} updates.
+- Send: POST mail/v4/messages/{draftID} {Packages, optional DeliveryTime
+  (unix) for scheduled send}. Package: {Addresses{email: {Type, Signature,
+  BodyKeyPacket, AttachmentKeyPackets}}, MIMEType, Type (OR of recipient
+  types), Body (base64 data packet), BodyKey and AttachmentKeys for clear
+  recipients}. Schemes: 1 internal, 2 encrypted outside, 4 clear, 8 inline
+  PGP, 16 PGP/MIME, 32 clear MIME. Signature 1 = detached for internal.
+  Body build: encrypt the HTML to the own address key (signed), split it,
+  decrypt the session key, then re-encrypt that session key for each
+  internal recipient.
+- Recipient keys: GET core/v4/keys?Email= -> RecipientType (1 = Proton),
+  Keys [{Flags (bit 2 = can encrypt), PublicKey}].
+- Contacts autocomplete: GET contacts/v4/contacts/emails (cleartext names and
+  emails, paged by 1000).
+- Events: GET core/v4/events/latest -> EventID; then poll
+  core/v4/events/{id} -> EventID, More, Refresh, Messages (Action 1 =
+  create), Conversations, Labels, counts. Loop while More = 1.
+
+
+5. AUTH ALGORITHM (step by step)
+--------------------------------
+1. auth/info. Verify the modulus's PGP signature with Proton's fixed public
+   key. The modulus is 2048-bit, little-endian.
+2. Password hash, versions 3 and 4: bcrypt cost 10 with salt = Salt bytes +
+   "proton", using the "$2y$" variant. Then x = expandHash(bcrypt string +
+   modulus bytes). expandHash = SHA-512 of data+byte(0..3), concatenated
+   (256 bytes).
+3. Standard SRP-6a with g = 2, all hashing done with expandHash and
+   little-endian numbers. Send base64 ClientEphemeral and ClientProof. Compare
+   the ServerProof.
+4. If 2FA is enabled, ask for the TOTP code (FIDO2-only accounts are not
+   supported, so tell the user).
+5. If PasswordMode = 2, ask for the mailbox password.
+6. Get key salts, derive the salted passphrase per user key, unlock the user
+   key, then decrypt each address key's Token and unlock the address keys.
+7. Persist {uid, tokens, username, passphrase per user key ID} in the OS
+   credential store. On launch, unlock straight from it.
+8. Human verification (9001): show Proton's own verification page in an
+   embedded web view. Inject a script that forwards window postMessage to the
+   app. Success arrives as {type "HUMAN_VERIFICATION_SUCCESS", payload {token,
+   type}}. Retry the failed call with headers
+   x-pm-human-verification-token and x-pm-human-verification-token-type.
+
+
+6. UI SURFACES
+--------------
+- Login screen: username/password, then TOTP, then mailbox password, as
+  needed. A human-verification sheet appears when Proton asks for one.
+- Main window, three columns:
+    - Sidebar: system folders, nested folders, coloured labels, unread
+      counts, account name, storage bar. "+" creates a folder or label; the
+      context menu edits or deletes one. Drop rows onto a folder or label to
+      move or label them.
+    - List: unread dot and bold, sender (recipients in Sent, Drafts and
+      Scheduled), conversation count, date, subject, paperclip, star toggle,
+      label chips. Infinite scroll, multi-select, context menu.
+      Double-clicking a draft opens it in the composer. Trash and Spam show
+      an "Empty" bar.
+    - Thread: subject, chips, one card per message. The last message and
+      unread ones start expanded. The card header shows sender, lock icon,
+      date and per-message menu (reply, reply all, forward, details, headers
+      and source, print). Then a remote-content banner, the body and
+      attachment chips (open or download).
+- Toolbar: compose, refresh, filter menu (unread only, has attachments, sort,
+  group by conversation), search field, reply / reply all / forward /
+  archive / trash / more.
+- Composer window: From picker, To/Cc/Bcc with contact suggestions, subject,
+  rich-text toolbar, editable HTML body, attachment strip. Bottom bar: Send,
+  schedule menu (tomorrow 8:00, Monday 8:00, custom), attach, status,
+  Save draft, discard.
+- Contacts window, and Settings (General, Addresses, Account).
+- Dock badge = inbox unread count. Notifications for new unread inbox mail.
+
+
+7. CONTROLS
+-----------
+- CMD = the platform's main shortcut modifier.
+- CMD+N new message, CMD+R reply, CMD+SHIFT+R reply all, CMD+SHIFT+F
+  forward, CMD+SHIFT+U toggle read, CMD+SHIFT+L star, CMD+CTRL+A archive,
+  CMD+Backspace trash, CMD+SHIFT+J spam, CMD+SHIFT+I inbox, CMD+OPT+R
+  refresh, CMD+1..9 jump to system folders, CMD+Return send, CMD+S save
+  draft, CMD+SHIFT+K contacts.
+- Trash in Trash, Spam or Drafts means permanent delete, after a
+  confirmation.
+
+
+8. BEHAVIOUR DETAILS
+--------------------
+- Opening a thread marks it read (setting). Trashed messages in a thread are
+  hidden unless you are viewing Trash.
+- Actions update the list optimistically. Moving out of the current folder
+  removes the rows at once. On error the list reloads.
+- A search in the Inbox searches All mail. Server search only covers
+  subject, sender and recipients (bodies are encrypted).
+- Remote content: a rule list blocks http(s) subresources, and a "Load"
+  button lifts it per message. Inline cid: images are replaced by data URIs
+  of the decrypted parts.
+- PGP/MIME (MIMEType multipart/mixed): decrypt, then parse the MIME tree:
+  html and text bodies, attachments, Content-ID, quoted-printable, base64,
+  charsets, encoded filenames.
+- Reply quotes the original in a blockquote with an "On <date>, <sender>
+  wrote:" line and adds the address signature. Reply all drops the user's
+  own addresses. Forward re-uploads the original attachments (downloaded,
+  decrypted, re-encrypted). This avoids depending on the server copying
+  them.
+- Closing the composer with unsaved changes saves a draft.
+- Sending: save the draft, upload new attachments, look up each recipient's
+  keys (internal = RecipientType 1 with an encrypt-capable key; otherwise
+  clear), build packages, POST send.
+- The event poll interval defaults to 30 s (15 s / 1 min / 5 min). On any
+  change it reloads counts, labels and the current list, keeping the
+  selection.
+
+
+9. PITFALLS FOUND THE HARD WAY
+------------------------------
+- In the native UI toolkit, a model type named "Label" clashes with the
+  toolkit's own Label view. Call the mail label type something else.
+- The word "internal" is reserved in some languages. Don't use it as a field
+  name.
+- A test that encrypts to a LOCKED private key fails silently. Use the public
+  key for encryption.
+
+
+10. BUILD / DEV NOTES
+---------------------
+- Two parts: the crypto core (Proton's own SRP and OpenPGP libraries) built
+  as a static C library with a single JSON-in / JSON-out entry point, and
+  the native app that calls it.
+- A build script builds the core, then the app, then the bundle, then signs
+  it.
+- Crypto tests: a key unlock round trip with a token-protected address key,
+  body and attachment encrypt/decrypt, packages decryptable by an internal
+  recipient, a MIME fixture, and a live SRP check against Proton's signed
+  modulus (no credentials sent).
+
+
+11. KNOWN LIMITATIONS / OPEN ITEMS
+----------------------------------
+- NOT tested with a real account yet. Login, reading, sending (package
+  format, signature type), attachment upload and human verification must be
+  checked by the owner.
+- Not implemented: password-protected external messages, expiration, PGP to
+  external keys (externals get clear-over-TLS), FIDO2 2FA, body full-text
+  search, contact editing, filters, auto-reply, snooze, undo send, Calendar
+  and Drive.
+- Changing the From address after attachments are uploaded is blocked
+  (attachments are encrypted to the old address key).
+
+
+12. OS-SPECIFIC NOTES: macOS
+----------------------------
+- Native SwiftUI app (macOS 14+). The crypto core is built as a Go c-archive
+  linked into a Swift package, the same way Proton's own iOS app uses its
+  Go libraries.
+- Real .app bundle with a fixed bundle identifier, signed with the owner's
+  Apple Development certificate (looked up at build time, ad-hoc fallback).
+  This keeps the Keychain item readable across rebuilds.
+- Session is stored as one generic-password Keychain item.
+- Message bodies, the rich editor and the verification page are WKWebViews.
+  Remote content is blocked with a WKContentRuleList. The message web view
+  passes scroll events to the outer scroll view and sizes itself to its
+  content.
+- Registered as a mailto: URL handler in the bundle's Info.plist.
