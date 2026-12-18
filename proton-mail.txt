@@ -350,7 +350,13 @@ Speed (measured 2026-12-17, after the fixes below):
   as a static C library with a single JSON-in / JSON-out entry point, and
   the native app that calls it.
 - A build script builds the core, then the app, then the bundle, then signs
-  it.
+  it, then installs it into the system's applications folder (one command
+  builds and installs). An override can install elsewhere or skip the
+  install. If the app is running, the script quits it first, waits for it
+  to exit (and stops if it will not), replaces it, then starts the
+  installed copy.
+- Always run and test the installed copy, not the one in the build folder:
+  login items, link handling and notifications should point at it.
 - Crypto tests: a key unlock round trip with a token-protected address key,
   body and attachment encrypt/decrypt, packages decryptable by an internal
   recipient, a MIME fixture, and a live SRP check against Proton's signed
@@ -408,8 +414,7 @@ Speed (measured 2026-12-17, after the fixes below):
 - On macOS 14 a Window scene always opens at launch, so a login launch
   (detected from the launch Apple event's "launched as login item" flag)
   closes the main window right away. Open at login uses the main-app login
-  item service, which remembers the bundle's path: re-enable it after moving
-  the app.
+  item service. If it ever points at an old copy, turn it off and on again.
 - App Nap would delay the polling timer in the background; a
   user-initiated activity that still allows idle sleep keeps it on time.
   A workspace "did wake" notification triggers an immediate poll.
@@ -417,5 +422,10 @@ Speed (measured 2026-12-17, after the fixes below):
   set in "will finish launching" so clicks that launch the app are caught.
 - If notifications are off, the user turns them on in System Settings >
   Notifications > Proton Mail Swift.
+- Installed to /Applications/Proton Mail Swift.app. The build script
+  unregisters the build-folder copy from LaunchServices and registers the
+  installed one, so mailto: links and notification clicks go to it. The
+  login item follows the bundle identifier and already pointed at the
+  installed copy after the move.
 - App icon: Apple Mail's icon, copied from the system Mail app at build time
   and never stored in the repo.
