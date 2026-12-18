@@ -7,96 +7,179 @@ HIDDEN BAR (custom minimal clone)
 - A tiny tray / menu bar app that hides other apps' tray icons, inspired by
   the "Hidden Bar" app but much simpler.
 - Runs as a background app with no dock / taskbar icon and no main window.
-- Needs no privacy permissions: it only manages its own two tray items.
+- Two ways to hide, chosen at launch by what the OS allows:
+  - ALLOW-LIST method (newer OSes where the tray is one composited surface):
+    tell the OS which apps may keep tray icons; the OS hides the rest and
+    closes the gaps. Needs the permission to read other apps' UI elements
+    (accessibility) to learn where each icon sits.
+  - WIDE-SEPARATOR method (older OSes): make a separator item 10000 px wide so
+    it pushes everything left of it off screen. Needs no permission.
+  See OS-SPECIFIC NOTES: macOS for which applies where.
 
 
 2. TERMS
 --------
-- TOGGLE: the app's arrow button in the tray.
-- SEPARATOR: the app's thin vertical line ("│") in the tray, left of TOGGLE.
-- HIDDEN ZONE: every tray icon to the left of SEPARATOR.
-- COLLAPSED / EXPANDED: whether the HIDDEN ZONE is currently hidden.
+- ARROW: the app's toggle button in the tray (rightmost of its items).
+- SEP: separator "│". Icons left of it are HIDDEN.
+- ALWAYS-SEP: fainter separator "┊", left of SEP. Icons left of it are
+  ALWAYS HIDDEN.
+- Sections, from least to most visible: always-hidden < hidden < visible.
+- Modes:
+  - COLLAPSED: hidden and always-hidden sections are hidden.
+  - NORMAL: only the always-hidden section is hidden.
+  - ALL: everything is shown.
 
 
 3. CORE RULES
 -------------
-- Hiding trick: when COLLAPSED, SEPARATOR's width is set to 10000 px, which
-  pushes every icon left of it off the left edge of the tray. EXPANDED sets it
-  back to its natural width. No other app is touched.
-- SEPARATOR must be left of TOGGLE. Before collapsing, compare their on-screen
-  positions; if the order is wrong, do NOT collapse (it would push TOGGLE off
-  screen too and the user could not get back). Show an alert telling the user
-  to move SEPARATOR left of TOGGLE instead.
-- On quit, restore SEPARATOR to its natural width first.
-- The two items save their positions so the user's arrangement survives
-  restarts. On first run TOGGLE is created first so it ends up rightmost,
-  SEPARATOR immediately to its left.
+- Required order, left to right: ALWAYS-SEP, SEP, ARROW. If the order is wrong
+  (checked only for separators currently in the tray), refuse to hide and tell
+  the user how to fix it. With the wide-separator method a wrong order would
+  push the arrow itself away.
+- Hiding is per app, not per icon. An app with icons in several sections
+  takes its MOST visible section, so a visible icon is never hidden because a
+  sibling is in a hidden section.
+- Never hide the OS's own tray-drawing processes (system UI server, control
+  center, menu bar agent). Hiding them hid most of the bar including our own
+  arrow. They are always on the allow-list.
+- Our own app is always on the allow-list.
+- Switching between two restrictions: activate the new one first, then drop
+  the old one, so nothing flickers.
+- On quit, release everything (the OS also drops the restriction when the
+  process exits, so a crash or kill always restores the bar).
+- Separators are only drawn while the icons left of them are shown:
+  - COLLAPSED: no separators.
+  - NORMAL: SEP only.
+  - ALL: SEP and ALWAYS-SEP.
+  (Owner's request. In the allow-list method they are removed from the tray,
+  not just emptied; see pitfalls.)
 
 
 4. CONTROLS
 -----------
-- Left-click TOGGLE or SEPARATOR: switch between COLLAPSED and EXPANDED.
-- Right-click (or ctrl-click) either one: open the menu.
-- The user chooses which icons to hide by moving tray icons with the OS's own
-  "rearrange tray icons" gesture (see OS section) to the left of SEPARATOR.
+- Left-click ARROW: COLLAPSED -> NORMAL; NORMAL or ALL -> COLLAPSED.
+- Right-click ARROW: -> ALL; from ALL -> COLLAPSED.
+- Ctrl-click ARROW, or right-click a visible separator: open the menu.
+- Left-click a visible separator: same as left-click ARROW.
+- The user picks sections by moving tray icons with the OS's own "rearrange
+  tray icons" gesture (see OS section) while the separators are shown.
 
 
 5. UI SURFACES
 --------------
-- TOGGLE icon: a left-pointing chevron when COLLAPSED (click to reveal), a
-  right-pointing chevron when EXPANDED.
-- SEPARATOR: a thin, slightly faded "│" with a tooltip explaining the zone.
-- Menu:
-  - "Auto-hide after 10 s" (checkmark, default ON): when EXPANDED, collapse
-    again automatically after 10 s. Any toggle restarts the timer.
-  - "Launch at Login" (checkmark): registers the app to start at login.
-  - A disabled help line: how to move icons into the hidden zone.
-  - "Quit".
+- ARROW icon: left chevron when COLLAPSED, right chevron in NORMAL, double
+  right chevron in ALL.
+- Menu: "Auto-hide after 10 s" (default ON; from NORMAL or ALL, go back to
+  COLLAPSED after 10 s), "Launch at Login", three disabled help lines (how to
+  hide, how to always hide, right-click shows always-hidden), "Quit".
+- Alerts:
+  - Accessibility permission needed: explains why, "Open Settings" opens the
+    permission page and reveals the app in the file manager in case it must be
+    added by hand. Polls every 1 s and starts working as soon as granted.
+  - Wrong separator order.
+  - "No icons between ┊ and │": shown once per launch when a user click
+    toggles between COLLAPSED and NORMAL but the hidden section is empty (the
+    click looked broken otherwise).
+  - "The OS will also hide these apps": lists apps the OS will hide anyway
+    (see OS section); "Hide Anyway" / "Cancel" / "Don't ask again".
+- Automatic changes (auto-hide, restoring the mode at launch) never show
+  alerts. If they would need one, they just leave the bar as is.
 
 
-6. PERSISTENCE
---------------
-- Saved settings: collapsed (bool, last state), autoHide (bool, default true),
-  autoHideDelay (seconds, default 10; no UI, only editable in the settings
-  store).
-- On launch: start EXPANDED, then if the last state was COLLAPSED, collapse
-  after 1 s (the tray needs a moment to lay items out before the position
-  check in section 3 is reliable).
+6. SECTION TRACKING (allow-list method)
+---------------------------------------
+- Read every running app's tray icons (position + size) through
+  accessibility, keeping only icons on the tray of the screen the arrow is on.
+  Use a short per-app timeout (0.25 s) and do it off the UI thread.
+- Saved map: app id -> section. Used for apps that can't be judged now.
+- When to re-judge, by the mode being LEFT:
+  - leaving ALL: both separators are in the tray, every icon is shown ->
+    judge every app (left of ALWAYS-SEP = always-hidden, left of SEP =
+    hidden, else visible).
+  - leaving NORMAL: only SEP is in the tray -> judge hidden vs visible, BUT
+    an app saved as always-hidden stays always-hidden (see pitfalls).
+  - leaving COLLAPSED: no separators -> use saved sections only.
+- Apps never seen default to visible.
+- Then: hide set = apps whose section <= hidden (COLLAPSED) or
+  always-hidden (NORMAL). Allow-list = all running app ids minus hide set,
+  plus own app and the OS tray processes. Empty hide set -> no restriction.
+- Mode is saved; at launch the app waits 1.5 s (tray layout settles) and
+  restores it, except ALL which is never restored.
 
 
 7. PITFALLS FOUND THE HARD WAY
 ------------------------------
-- Item positions read as zero immediately at launch; wait ~1 s before using
-  them for the order check.
+- On newer OSes a very wide separator no longer pushes other icons: it grows,
+  but nothing moves. Use the allow-list method there.
+- The OS hides apps that run from outside the system applications folder
+  even when they are allowed, including our own app if run from a build
+  folder. Install the app into the applications folder. Warn the user about
+  other such apps instead of silently hiding them.
+- Icons that the OS is hiding still report a position (their old place)
+  through accessibility. So "readable" does not mean "visible". Re-judging
+  with only SEP present turned always-hidden apps into plain hidden ones,
+  and left-click then showed everything.
+- A zero-width status item still takes about 16 px, leaving visible gaps.
+  To make a separator invisible, remove it from the tray (the OS keeps its
+  saved position and restores it when shown again).
+- Item positions read as zero right at launch; wait ~1-1.5 s.
+- A new separator added later appears at the far left, so icons that were
+  already hidden suddenly fall into the always-hidden section.
+- The OS's "you can't see my log lines" behaviour made debugging blind; the
+  app writes its own log file in the user's log folder: launch state,
+  permission, every mode change with separator x, each app's icon x and the
+  hide set.
 
 
 8. BUILD / DEV NOTES
 --------------------
-- One source file plus a build script that produces a proper app bundle with a
-  fixed bundle identifier and signs it with the owner's developer certificate
-  (looked up at build time), falling back to ad-hoc signing.
+- One main source file plus a tiny wrapper around the private OS API (in a
+  language that can catch exceptions from a changed private API, so it
+  reports "unavailable" instead of crashing).
+- Build script: app bundle with a fixed id, signed with the owner's developer
+  certificate (looked up at build time, ad-hoc fallback), then installed into
+  the system applications folder (quits the running copy first). Permission
+  survives rebuilds thanks to the fixed signature.
+- Owner confirmed working (2026-12-18): click, right-click, always-hidden
+  section, separators showing only while their icons are shown.
 
 
 9. KNOWN LIMITATIONS / OPEN ITEMS
 ---------------------------------
-- Built and launched; the item order check was verified with a debug log.
-  Clicking, hiding and the menu still need to be confirmed by the owner.
-- If the tray is too full, the OS may itself hide items; nothing is done
-  about that.
+- Hides whole apps, never single icons of one app.
+- OS clock / Wi-Fi / sound / control center icons always stay visible.
+- An app launched while icons are hidden is not on the allow-list, so it is
+  hidden until the next mode change.
+- The allow-list API is private; a future OS update may refuse it (the
+  original Hidden Bar reports a 27.4 beta doing so).
 
 
 OS-SPECIFIC NOTES: macOS
 ------------------------
-- Rearranging menu bar icons: hold Cmd and drag them. Drag the icons to hide
-  to the left of the separator.
-- Runs as an agent app (no Dock icon). Launch at login uses the system's
-  login-item service for the main app, which needs a real app bundle.
-- On macOS 27 the compiler defaults to the newer SDK's OS version as the
-  deployment target, so the binary would not open ("incompatible system
-  version" launch error). The build must set an explicit minimum target
-  (macOS 13 was used).
-- On macOS 27 status items did not show up as separate windows in the system
-  window list, so their positions cannot be checked from outside the app; log
-  them from inside the app instead.
-- Recent macOS versions also let the user hide menu bar items in System
-  Settings; this app is the owner's own quicker alternative.
+- macOS 27 (tested on 27.3): wide-separator trick is broken. Allow-list method
+  uses the private MenuBarClientCore framework, built for exam "assessment
+  mode": a configuration with allowed system item numbers (0..63 = keep all
+  system extras) and allowed bundle ids, activated through an assertion that
+  stays until invalidated or the process exits. Method learned from the
+  open-source Hidden Bar (dwarvesf/hidden, MIT).
+- Icon positions: each app's "extras menu bar" accessibility attribute and
+  its children's position/size. Needs the Accessibility permission.
+- OS tray processes to always allow: com.apple.MenuBarAgent,
+  com.apple.controlcenter, com.apple.systemuiserver.
+- "Outside Applications" includes App Translocation: a quarantined app that
+  was never moved by Finder runs from a random temporary copy and gets
+  hidden. Fix: move it out of /Applications and back with Finder (or remove
+  the quarantine flag).
+- Rearranging icons: hold Cmd and drag.
+- Removing a separator from the bar: set the status item invisible; with an
+  autosave name macOS restores its position when made visible again.
+- The compiler defaults to the newest SDK's OS as the deployment target, so
+  the binary refused to open on the older running macOS; set an explicit
+  minimum target (macOS 13 was used).
+- The Accessibility prompt did not appear reliably; the app's own alert plus
+  opening the Privacy & Security > Accessibility page works. Resetting the
+  app's entry with tccutil helped when testing.
+- Older macOS: wide-separator method, no permission needed; ALWAYS-SEP is
+  stretched in NORMAL, SEP in COLLAPSED, idle separators are just empty.
+- Status items did not show up as separate windows in the system window
+  list on macOS 27, so positions can't be checked from outside the app.
