@@ -13,7 +13,8 @@ icon. Links in messages are clickable, the window grows with the sidebar,
 and own messages can be edited and deleted where the network allows it
 (all owner-confirmed 2026-12-17). Chat switching made smooth (no blank
 frame, no jumping) and a freeze while typing long text fixed (owner
-confirmed 2026-12-17).
+confirmed 2026-12-17). Chat switching made instant from cached, prebuilt
+chats (owner: "feels great", 2026-12-18).
 
 
 1. WHAT IT IS
@@ -287,21 +288,41 @@ confirmed 2026-12-17).
     - While not following, growth keeps what the user is reading in place.
     - Sending a message always resumes following and jumps to the bottom.
     - Switching chats resumes following.
-- Switching chats (owner compared it with Beeper, confirmed smooth
-  2026-12-17):
-    - The previous chat stays on screen until the new chat's first page of
-      messages (and its read receipts, fetched alongside) has arrived; then
-      title, toolbar and messages swap in one step. Never show an empty
-      chat in between. The chat list highlights the new chat at once.
-    - Messages arriving for the new chat while its page loads are held and
-      merged in when it appears. Typing and sending go to the chat on
-      screen, not the one just clicked.
-    - The new chat is drawn once, already at the bottom.
+- Switching chats (owner asked for "instant, no animation, no transition,
+  just one chat and then the other"; confirmed 2026-12-18):
+    - Every chat whose messages were loaded has its own message store (its
+      newest page, read receipts, whether older messages exist), kept
+      current by live events whether or not the chat is open.
+    - At launch the newest page of the 40 most recent chats is loaded from
+      the local database (no network traffic, no read receipts sent).
+    - The views of the last 8 chats opened stay built, stacked and hidden;
+      the top 6 chats are built shortly after launch, one at a time.
+      Switching to one only changes which is visible, in the same frame as
+      the click. Measured: about 110 ms to the new chat on screen, versus
+      155-345 ms plus a blank frame when each switch fetched and rebuilt.
+    - A chat that isn't built yet: if its messages are cached it is built
+      and shown at once; otherwise the previous chat stays on screen until
+      its first page arrives. Never an empty frame in between.
+    - Each chat keeps its own draft and attachments while hidden. Coming
+      back to a chat opens it at the newest message. Leaving a chat stops
+      its video or voice note. Only the visible chat's composer takes focus,
+      keyboard shortcuts, paste handling and reply/edit state.
+    - Messages arriving for a chat while its first page loads are merged in.
+      Typing and sending go to the chat on screen, not the one just clicked.
     - The chat's title and toolbar are updated in place, not rebuilt per
       chat (rebuilding the window toolbar was a measurable cost).
     - "Distance from the bottom" must count the toolbar's strip overlapping
       the top of the list; otherwise a just-opened chat thinks it is 52
       points off the bottom and nudges the last message into place.
+    - The chat list never takes keyboard focus when clicked (the composer
+      does), so the selected row is grey at once; otherwise it flashed the
+      focused-list blue before turning grey (owner's request). Arrow keys
+      don't move through the chat list.
+    - Lessons: a value that changes on every switch must not be handed to
+      every message (each one updated its text view: slow); hidden chats
+      cost little per switch (8 vs 3 kept made ~10 ms difference); our
+      chat list rows cost ~10 ms, the system's list and split view most of
+      the remaining sidebar time.
 - Scroll-to-bottom button: round, frosted, bottom-right corner of the chat,
   appears when scrolled more than 400 points up from the newest message;
   clicking it animates to the newest message and resumes following.
@@ -854,6 +875,21 @@ confirmed 2026-12-17).
   in a modifier applied outside the chat view's per-room .id(...).
   Distance from the bottom uses scrollGeometry.visibleRect.maxY, which
   includes the toolbar's top content inset; contentOffset alone doesn't.
+- Kept chats: a SwiftUI ZStack over the kept chats' ids (sorted, so
+  switching never reorders views), the hidden ones at opacity 0 with hit
+  testing and accessibility off. Each chat's store is its own @Observable
+  object, so a change in one chat redraws only that chat. The "chat is
+  visible" flag is passed as a plain property; an environment value for it
+  reached every selectable text view on each switch. Videos stop by
+  observing the shown chat id directly. Tried and dropped: one
+  NSHostingView per chat inside an NSViewRepresentable. Reordering AppKit
+  subviews re-attaches them to the window and SwiftUI redraws them fully
+  (~300 ms). Chats built there before ever being shown laid themselves out
+  forever at full CPU (scroll view insets and clip view scrolling feeding
+  each other), even with a plain stack and automatic inset adjustment off.
+  Hiding with isHidden didn't make switches cheaper either.
+- Chat list without the focus flash: .focusable(false) on the List;
+  click-selection still works.
 - Audio: AVPlayer with the item's audioTimePitchAlgorithm set to
   timeDomain (speech keeps its pitch at 1.5x and 2x) and defaultRate for
   the speed. Ogg/Opus is decoded with AVAudioConverter from a
