@@ -1,0 +1,102 @@
+HIDDEN BAR (custom minimal clone)
+=================================
+
+
+1. WHAT IT IS
+-------------
+- A tiny tray / menu bar app that hides other apps' tray icons, inspired by
+  the "Hidden Bar" app but much simpler.
+- Runs as a background app with no dock / taskbar icon and no main window.
+- Needs no privacy permissions: it only manages its own two tray items.
+
+
+2. TERMS
+--------
+- TOGGLE: the app's arrow button in the tray.
+- SEPARATOR: the app's thin vertical line ("│") in the tray, left of TOGGLE.
+- HIDDEN ZONE: every tray icon to the left of SEPARATOR.
+- COLLAPSED / EXPANDED: whether the HIDDEN ZONE is currently hidden.
+
+
+3. CORE RULES
+-------------
+- Hiding trick: when COLLAPSED, SEPARATOR's width is set to 10000 px, which
+  pushes every icon left of it off the left edge of the tray. EXPANDED sets it
+  back to its natural width. No other app is touched.
+- SEPARATOR must be left of TOGGLE. Before collapsing, compare their on-screen
+  positions; if the order is wrong, do NOT collapse (it would push TOGGLE off
+  screen too and the user could not get back). Show an alert telling the user
+  to move SEPARATOR left of TOGGLE instead.
+- On quit, restore SEPARATOR to its natural width first.
+- The two items save their positions so the user's arrangement survives
+  restarts. On first run TOGGLE is created first so it ends up rightmost,
+  SEPARATOR immediately to its left.
+
+
+4. CONTROLS
+-----------
+- Left-click TOGGLE or SEPARATOR: switch between COLLAPSED and EXPANDED.
+- Right-click (or ctrl-click) either one: open the menu.
+- The user chooses which icons to hide by moving tray icons with the OS's own
+  "rearrange tray icons" gesture (see OS section) to the left of SEPARATOR.
+
+
+5. UI SURFACES
+--------------
+- TOGGLE icon: a left-pointing chevron when COLLAPSED (click to reveal), a
+  right-pointing chevron when EXPANDED.
+- SEPARATOR: a thin, slightly faded "│" with a tooltip explaining the zone.
+- Menu:
+  - "Auto-hide after 10 s" (checkmark, default ON): when EXPANDED, collapse
+    again automatically after 10 s. Any toggle restarts the timer.
+  - "Launch at Login" (checkmark): registers the app to start at login.
+  - A disabled help line: how to move icons into the hidden zone.
+  - "Quit".
+
+
+6. PERSISTENCE
+--------------
+- Saved settings: collapsed (bool, last state), autoHide (bool, default true),
+  autoHideDelay (seconds, default 10; no UI, only editable in the settings
+  store).
+- On launch: start EXPANDED, then if the last state was COLLAPSED, collapse
+  after 1 s (the tray needs a moment to lay items out before the position
+  check in section 3 is reliable).
+
+
+7. PITFALLS FOUND THE HARD WAY
+------------------------------
+- Item positions read as zero immediately at launch; wait ~1 s before using
+  them for the order check.
+
+
+8. BUILD / DEV NOTES
+--------------------
+- One source file plus a build script that produces a proper app bundle with a
+  fixed bundle identifier and signs it with the owner's developer certificate
+  (looked up at build time), falling back to ad-hoc signing.
+
+
+9. KNOWN LIMITATIONS / OPEN ITEMS
+---------------------------------
+- Built and launched; the item order check was verified with a debug log.
+  Clicking, hiding and the menu still need to be confirmed by the owner.
+- If the tray is too full, the OS may itself hide items; nothing is done
+  about that.
+
+
+OS-SPECIFIC NOTES: macOS
+------------------------
+- Rearranging menu bar icons: hold Cmd and drag them. Drag the icons to hide
+  to the left of the separator.
+- Runs as an agent app (no Dock icon). Launch at login uses the system's
+  login-item service for the main app, which needs a real app bundle.
+- On macOS 27 the compiler defaults to the newer SDK's OS version as the
+  deployment target, so the binary would not open ("incompatible system
+  version" launch error). The build must set an explicit minimum target
+  (macOS 13 was used).
+- On macOS 27 status items did not show up as separate windows in the system
+  window list, so their positions cannot be checked from outside the app; log
+  them from inside the app instead.
+- Recent macOS versions also let the user hide menu bar items in System
+  Settings; this app is the owner's own quicker alternative.
