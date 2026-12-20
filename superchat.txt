@@ -341,6 +341,15 @@ chats (owner: "feels great", 2026-12-18).
       pixels), made once and cached, not the full-size file.
     - Following the bottom when content grows is done by the app, coalesced
       and capped; see pitfalls.
+    - A chat too short to scroll fills the visible height itself, with its
+      messages at the bottom; never leave that to the scroll view's own
+      "align short content to the bottom". Deleting a big image (a short
+      "Message deleted" line in its place) once made a chat fit the window,
+      and the lazily built list's height then cycled between a few values
+      forever as it was re-aligned: the app hung at full CPU until the OS
+      crashed it (fixed 2026-12-20). It only happened some of the time;
+      reproduced by deleting the newest, tall message in a chat that then
+      fit.
 - Speed rules (owner asked for "faster and smoother", confirmed better
   2026-12-17). Most cost was redrawing far more than changed:
     - The composer's draft lives in the composer only: keeping it in the
@@ -863,6 +872,13 @@ chats (owner: "feels great", 2026-12-18).
   (coalesced, max 30/s). Anchoring size changes to the bottom ignored rows
   growing in place, and ScrollViewProxy.scrollTo on every size change
   together with that anchor caused the freeze in the pitfalls.
+- Short chats: the lazy stack (with its padding) gets
+  .frame(minHeight: visible height, alignment: .bottom), the visible height
+  being the scroll view's height minus its top and bottom safe-area insets,
+  read with onGeometryChange (it reports the first value; the scroll
+  geometry callbacks only report changes, so the minimum stayed 0 with
+  them). The freeze was inside NSHostingView.layout, ending in an
+  NSException about too many layout passes.
 - Message list sizing: a custom SwiftUI Layout around the list whose
   sizeThatFits returns the proposed size (fallback for nil/infinite) and
   whose explicitAlignment returns nil for both axes (the default
