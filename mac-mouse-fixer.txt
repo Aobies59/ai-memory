@@ -14,8 +14,8 @@ MAC MOUSE FIXER (macOS ONLY)
 
 1. WHAT IT IS
 -------------
-- A small macOS menu bar app (agent app: no Dock icon, no windows). It makes
-  a regular mouse behave like on Windows:
+- A small macOS menu bar app (agent app: no Dock icon; its only window is
+  the side button settings). It makes a regular mouse behave like on Windows:
     - Reverses the mouse wheel scroll direction without touching the
       trackpad. macOS has one shared "Natural scrolling" setting for both, so
       a trackpad user who wants Windows-style wheel scrolling can't get it
@@ -24,6 +24,8 @@ MAC MOUSE FIXER (macOS ONLY)
       notch scrolls the same distance (macOS's scroll acceleration removed).
     - The mouse side buttons go back / forward, like on Windows. macOS ignores
       them in most apps (Safari, Finder, ...).
+    - Each side button can instead be bound to a key, a shortcut or a system
+      action, with different bindings per focused app.
 - Starts at login (macOS Login Items).
 - Needs the macOS Accessibility permission (Privacy & Security) to watch and
   change global mouse events. Without it nothing works.
@@ -44,9 +46,10 @@ MAC MOUSE FIXER (macOS ONLY)
 -------------
 - Scroll changes apply ONLY to wheel mice. Trackpad (and Magic Mouse)
   scrolling is never changed.
-- Side buttons are swallowed (both press and release) and replaced by a
-  navigation action, so apps that already understand those buttons (some
-  browsers, code editors) don't navigate twice.
+- Side buttons are swallowed (both press and release) and replaced by
+  their bound action, so apps that already understand those buttons (some
+  browsers, code editors) don't react twice. Exception: the "Normal Mouse
+  Button" binding passes them through.
 - All other input passes through untouched.
 
 
@@ -80,14 +83,14 @@ MAC MOUSE FIXER (macOS ONLY)
     - Posted events copy the original modifier flags (so Shift+scroll still
       scrolls sideways) and carry a marker in the event's "source user data"
       value, so the app's own event tap passes them through untouched.
-- BACK press -> navigate back; FORWARD press -> navigate forward. Acts on
-  press, nothing on release.
-- Navigation fakes the macOS two-finger "swipe between pages" gesture, not a
+- BACK / FORWARD press -> look up the binding for the focused app (section
+  9) and perform it. Default bindings: navigate back / navigate forward.
+- Navigation acts on press, nothing on release. It fakes the macOS two-finger "swipe between pages" gesture, not a
   keyboard shortcut. Reason: shortcuts differ per app and per keyboard layout
   (Cmd+[ needs a different key on non-US layouts, and in code editors Cmd+[
   means outdent). The swipe works in every app that supports trackpad swipe
   navigation (Safari, Chrome, Finder, ...).
-- The swipe is posted after the event tap callback returns (queued on the
+- Actions are performed after the event tap callback returns (queued on the
   main thread), not from inside the callback.
 
 
@@ -111,12 +114,14 @@ MAC MOUSE FIXER (macOS ONLY)
 - Menu:
     - "Reverse Mouse Scrolling" (checkmark toggle, default ON).
     - "Smooth Mouse Scrolling" (checkmark toggle, default ON).
-    - "Side Buttons Go Back / Forward" (checkmark toggle, default ON).
+    - "Custom Side Buttons" (checkmark toggle, default ON).
+    - "Side Button Settings..." opens the settings window (section 9).
     - "Launch at Login" (checkmark toggle).
     - "Grant Accessibility Permission..." (only while permission missing):
       shows the macOS prompt and opens Privacy & Security > Accessibility.
     - "Quit".
 - Toggles take effect immediately and are saved between runs.
+- Opening the app again while it runs also shows the settings window.
 
 
 7. STARTUP AND PERMISSION
@@ -127,7 +132,8 @@ MAC MOUSE FIXER (macOS ONLY)
   not yet granted, re-check every 2 s and start working as soon as it is
   granted, with no restart.
 - If macOS disables the event tap (timeout or user input), re-enable it
-  immediately.
+  immediately, and release any key a side button is still holding (the button
+  release may have been missed). Release held keys on quit too.
 
 
 8. SMOOTH SCROLLING DECISIONS (owner feedback)
@@ -141,8 +147,47 @@ MAC MOUSE FIXER (macOS ONLY)
   Windows). The ~200 ms ease-out glide was confirmed to feel good.
 
 
-9. PITFALLS FOUND THE HARD WAY
-------------------------------
+9. SIDE BUTTON BINDINGS
+-----------------------
+- Requested by the owner: back / forward in Safari, but for example H and J
+  in League of Legends, all set up from a simple window.
+- A binding is one of:
+    - Go back / go forward (the fake swipe).
+    - A recorded key or shortcut (key code + modifiers + display name).
+    - A system action: Mission Control, show app windows, show desktop, open
+      Apps, move left / right a Space, Spotlight, screenshot tools.
+    - A media action: play/pause, next, previous, volume up / down, mute.
+    - Normal mouse button (pass the raw button through), or do nothing.
+- Keys go down on button press and up on button release, so holding works in
+  games. System, media and navigation actions act on press only.
+- Remember the action chosen at press time and release that same one, even if
+  the focused app or the binding changed while the button was held.
+- A plain key also picks up modifiers held on the real keyboard. A shortcut
+  uses exactly its recorded modifiers.
+- Choosing the binding: "All Apps" defaults, plus optional per-app profiles.
+  In a profile each button can be "Same as All Apps".
+    - An exact match on the focused app (bundle identifier or path) wins.
+    - Otherwise a profile also covers apps nested inside its bundle; the
+      deepest one wins. Needed because the League of Legends match runs as a
+      separate app, with its own identifier, inside the launcher's bundle.
+- Mission Control, app windows and show desktop use an undocumented Dock
+  notification, so they don't depend on the user's shortcuts. Spaces,
+  Spotlight and screenshot tools press the shortcut currently set in System
+  Settings (read from the symbolic hot keys preferences, else the default).
+- Recording a key uses a temporary event tap that swallows the key press, so
+  shortcuts macOS would act on (Cmd+Space) can be recorded. It stops after
+  one key, on Cancel, after 10 s, when the app loses focus, or when the
+  window closes, so it can never keep the keyboard blocked. Esc is recordable.
+- Settings window: list on the left ("All Apps", then apps with icons, an
+  "Add App" menu and a remove button); on the right one row per button with a
+  pop-up of actions and a "Change..." button for recorded keys, plus the
+  overall on/off toggle. Changes apply and save immediately.
+- The "Add App" menu lists running apps WITH THEIR ICONS (owner request, to
+  recognise them faster) and "Choose App..." for a file picker.
+
+
+10. PITFALLS FOUND THE HARD WAY
+-------------------------------
 - macOS ties the Accessibility permission to the app's code signature. An
   ad-hoc signature changes on every build, so the permission is lost on each
   rebuild. Sign with the owner's Apple Development certificate (looked up at
@@ -151,9 +196,15 @@ MAC MOUSE FIXER (macOS ONLY)
   its own events again: mark them and let them through.
 - Login Item registration needs a real .app bundle installed in
   /Applications, not a bare executable.
+- Menus ignore the size given to an icon in the UI layout: resize the icon
+  image itself.
+- Testing input: a throwaway test app with the same bundle identifier and
+  signature has the Accessibility permission, so it can post fake button
+  presses and check what comes out. Start such tests from a timer, not from
+  work queued on the main queue, or the queued actions never run.
 
 
-10. BUILD / DEV NOTES
+11. BUILD / DEV NOTES
 ---------------------
 - Built from the command line with a build script (no Xcode project). One
   command compiles, assembles the .app bundle, signs it, installs it into
@@ -167,12 +218,18 @@ MAC MOUSE FIXER (macOS ONLY)
 - Source is on GitHub, public, under the PolyForm Noncommercial license.
 
 
-11. KNOWN LIMITATIONS / OPEN ITEMS
+12. KNOWN LIMITATIONS / OPEN ITEMS
 ----------------------------------
 - No known bugs. The owner confirmed on 2026-12-15 that everything works:
   wheel scroll reversed, trackpad left alone, side buttons go back / forward
   (the swipe direction mapping above is correct). Smooth scrolling (fixed
-  80 px per notch) confirmed on 2026-12-16.
+  80 px per notch) confirmed on 2026-12-16. Custom side buttons and per-app
+  bindings confirmed on 2026-12-27.
+- The system and media actions were not tested one by one.
+- A modifier alone (e.g. just Shift) can't be bound, and a held key doesn't
+  auto-repeat.
+- Bound keys are software key presses. How games' anti-cheat treats them is
+  unknown.
 - The fake swipe relies on undocumented event fields and may break in a
   future macOS update. Fallback idea: send each app's back/forward keyboard
   shortcut, or pass the raw buttons through to apps known to handle them.
