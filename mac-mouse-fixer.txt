@@ -155,9 +155,14 @@ MAC MOUSE FIXER (macOS ONLY)
 
 10. BUILD / DEV NOTES
 ---------------------
-- Built from the command line with a build script (no Xcode project):
-  compile, assemble the .app bundle, sign, and optionally install to
-  /Applications and restart it.
+- Built from the command line with a build script (no Xcode project). One
+  command compiles, assembles the .app bundle, signs it, installs it into
+  /Applications and starts it. The install folder can be overridden; an empty
+  value means build only.
+- If the app is running, the script asks it to quit and waits up to 5 s
+  before replacing it. It force-quits only as a last resort.
+- Always run the copy in /Applications: the Login Item and the Accessibility
+  permission should point at it.
 - Universal binary (Apple silicon and Intel). Minimum macOS 13.
 - Source is on GitHub, public, under the PolyForm Noncommercial license.
 
