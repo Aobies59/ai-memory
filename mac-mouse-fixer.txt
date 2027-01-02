@@ -15,7 +15,7 @@ MAC MOUSE FIXER (macOS ONLY)
 1. WHAT IT IS
 -------------
 - A small macOS menu bar app (agent app: no Dock icon; its only window is
-  the side button settings). It makes a regular mouse behave like on Windows:
+  the settings window). It makes a regular mouse behave like on Windows:
     - Reverses the mouse wheel scroll direction without touching the
       trackpad. macOS has one shared "Natural scrolling" setting for both, so
       a trackpad user who wants Windows-style wheel scrolling can't get it
@@ -26,6 +26,8 @@ MAC MOUSE FIXER (macOS ONLY)
       them in most apps (Safari, Finder, ...).
     - Each side button can instead be bound to a key, a shortcut or a system
       action, with different bindings per focused app.
+    - Each mouse can have its own on/off settings for these features, applied
+      according to the mouse being used.
 - Starts at login (macOS Login Items).
 - Needs the macOS Accessibility permission (Privacy & Security) to watch and
   change global mouse events. Without it nothing works.
@@ -85,9 +87,9 @@ MAC MOUSE FIXER (macOS ONLY)
       value, so the app's own event tap passes them through untouched.
 - BACK / FORWARD press -> look up the binding for the focused app (section
   9) and perform it. Default bindings: navigate back / navigate forward.
-- Navigation acts on press, nothing on release. It fakes the macOS two-finger "swipe between pages" gesture, not a
-  keyboard shortcut. Reason: shortcuts differ per app and per keyboard layout
-  (Cmd+[ needs a different key on non-US layouts, and in code editors Cmd+[
+- Navigation acts on press, nothing on release. It fakes the macOS two-finger
+  "swipe between pages" gesture, not a keyboard shortcut. Reason: shortcuts
+  differ per app and per keyboard layout (Cmd+[ needs a different key on non-US layouts, and in code editors Cmd+[
   means outdent). The swipe works in every app that supports trackpad swipe
   navigation (Safari, Chrome, Finder, ...).
 - Actions are performed after the event tap callback returns (queued on the
@@ -112,10 +114,13 @@ MAC MOUSE FIXER (macOS ONLY)
 - Menu bar icon: a mouse symbol. Shown dimmed while the Accessibility
   permission is missing.
 - Menu:
+    - A disabled header line: "Settings for <mouse>" if the current mouse has
+      specific settings, else "Default Settings". The three feature toggles
+      below it show and change those settings.
     - "Reverse Mouse Scrolling" (checkmark toggle, default ON).
     - "Smooth Mouse Scrolling" (checkmark toggle, default ON).
     - "Custom Side Buttons" (checkmark toggle, default ON).
-    - "Side Button Settings..." opens the settings window (section 9).
+    - "Settings..." opens the settings window (sections 9 and 10).
     - "Launch at Login" (checkmark toggle).
     - "Grant Accessibility Permission..." (only while permission missing):
       shows the macOS prompt and opens Privacy & Security > Accessibility.
@@ -178,15 +183,52 @@ MAC MOUSE FIXER (macOS ONLY)
   shortcuts macOS would act on (Cmd+Space) can be recorded. It stops after
   one key, on Cancel, after 10 s, when the app loses focus, or when the
   window closes, so it can never keep the keyboard blocked. Esc is recordable.
-- Settings window: list on the left ("All Apps", then apps with icons, an
-  "Add App" menu and a remove button); on the right one row per button with a
-  pop-up of actions and a "Change..." button for recorded keys, plus the
-  overall on/off toggle. Changes apply and save immediately.
+- Settings window, "Side Buttons" part: list on the left ("All Apps", then
+  apps with icons, an "Add App" menu and a remove button); on the right one
+  row per button with a pop-up of actions and a "Change..." button for
+  recorded keys. Changes apply and save immediately.
 - The "Add App" menu lists running apps WITH THEIR ICONS (owner request, to
   recognise them faster) and "Choose App..." for a file picker.
 
 
-10. PITFALLS FOUND THE HARD WAY
+10. PER-MOUSE SETTINGS
+----------------------
+- Requested by the owner: list every mouse the Mac has seen and turn each
+  feature on or off for each one.
+- Default settings apply to every mouse. A mouse can instead have specific
+  settings: its own reverse / smooth / side button toggles. Bindings are
+  shared by all mice.
+- Settings follow the mouse that SENT each event, so several mice can stay
+  connected. Switching only on connect / disconnect was tried first and
+  rejected by the owner: it didn't work well with two mice connected at once
+  (a wireless dongle counts as connected even when its mouse is idle).
+- Finding the sender: undocumented event field 87 holds the I/O Registry entry
+  ID of the input service that sent the event. Walk up the registry's service
+  plane from it until reaching a known mouse device. Cache the result per
+  sender and clear the cache when any device is added or removed.
+    - Software-made events have 0 there. They, and unknown senders, use the
+      current mouse's settings.
+- Current mouse = the connected mouse that last scrolled or clicked, else the
+  one connected last. Movement alone doesn't count. A listen-only tap on left /
+  right clicks also marks the mouse in use.
+- Known mice come from the HID device list (connect / disconnect callbacks).
+  Devices are never opened, so no extra permission is needed. Only mice
+  connected while the app was running are known.
+    - Trackpads also report themselves as mice: leave out built-in devices,
+      names containing "trackpad" and touchpad digitizers.
+    - Identity = vendor ID + product ID + serial number if there is one. One
+      mouse can appear as several devices with the same identity; it is
+      disconnected only when all are gone.
+    - Put the maker's name before generic product names ("USB Receiver").
+- Settings window, "Mice" part: the defaults, then each mouse with its state
+  (In use / Connected / Not connected). A mouse's page has "Use specific
+  settings for this mouse" and the three toggles. Only mice that aren't
+  connected can be removed.
+- Saved: the default toggles, and a list of mice (identity, name, optional
+  specific settings).
+
+
+11. PITFALLS FOUND THE HARD WAY
 -------------------------------
 - macOS ties the Accessibility permission to the app's code signature. An
   ad-hoc signature changes on every build, so the permission is lost on each
@@ -204,7 +246,7 @@ MAC MOUSE FIXER (macOS ONLY)
   work queued on the main queue, or the queued actions never run.
 
 
-11. BUILD / DEV NOTES
+12. BUILD / DEV NOTES
 ---------------------
 - Built from the command line with a build script (no Xcode project). One
   command compiles, assembles the .app bundle, signs it, installs it into
@@ -218,13 +260,18 @@ MAC MOUSE FIXER (macOS ONLY)
 - Source is on GitHub, public, under the PolyForm Noncommercial license.
 
 
-12. KNOWN LIMITATIONS / OPEN ITEMS
+13. KNOWN LIMITATIONS / OPEN ITEMS
 ----------------------------------
 - No known bugs. The owner confirmed on 2026-12-15 that everything works:
   wheel scroll reversed, trackpad left alone, side buttons go back / forward
   (the swipe direction mapping above is correct). Smooth scrolling (fixed
   80 px per notch) confirmed on 2026-12-16. Custom side buttons and per-app
-  bindings confirmed on 2026-12-27.
+  bindings confirmed on 2026-12-27. Per-mouse settings that follow the mouse
+  in use confirmed on 2027-01-02 with two mice connected.
+- Some accessories report themselves as mice (e.g. a Razer charging dock) and
+  appear in the list.
+- Sender detection relies on an undocumented event field. If a macOS update
+  breaks it, the app falls back to the mouse connected last.
 - The system and media actions were not tested one by one.
 - A modifier alone (e.g. just Shift) can't be bound, and a held key doesn't
   auto-repeat.
