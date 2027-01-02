@@ -89,9 +89,9 @@ MAC MOUSE FIXER (macOS ONLY)
   9) and perform it. Default bindings: navigate back / navigate forward.
 - Navigation acts on press, nothing on release. It fakes the macOS two-finger
   "swipe between pages" gesture, not a keyboard shortcut. Reason: shortcuts
-  differ per app and per keyboard layout (Cmd+[ needs a different key on non-US layouts, and in code editors Cmd+[
-  means outdent). The swipe works in every app that supports trackpad swipe
-  navigation (Safari, Chrome, Finder, ...).
+  differ per app and per keyboard layout (Cmd+[ needs a different key on non-US
+  layouts, and in code editors Cmd+[ means outdent). The swipe works in every
+  app that supports trackpad swipe navigation (Safari, Chrome, Finder, ...).
 - Actions are performed after the event tap callback returns (queued on the
   main thread), not from inside the callback.
 
